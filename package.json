@@ -1,0 +1,17 @@
+{
+  "name": "system-discord",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n bot,dashboard -c blue,magenta \"npm run dev -w apps/bot\" \"npm run dev -w apps/dashboard\"",
+    "start": "concurrently -k -n bot,dashboard \"npm run start -w apps/bot\" \"npm run start -w apps/dashboard\"",
+    "build": "npm run build -w apps/bot && npm run build -w apps/dashboard",
+    "test": "npm run test -w apps/bot"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

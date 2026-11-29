@@ -1,0 +1,7 @@
+node_modules
+.env
+.backups/
+.data/
+dist/
+.next/
+coverage/

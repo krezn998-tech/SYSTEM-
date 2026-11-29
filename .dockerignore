@@ -1,0 +1,9 @@
+.env
+.git
+.next
+.backups
+node_modules
+**/node_modules
+**/.next
+**/dist
+coverage
