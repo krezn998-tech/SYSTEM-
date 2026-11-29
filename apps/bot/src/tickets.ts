@@ -204,6 +204,10 @@ export async function handleTicketSelect(interaction: StringSelectMenuInteractio
         await interaction.reply({ content: "الإغلاق متاح داخل التكت فقط.", flags: MessageFlags.Ephemeral });
         return;
       }
+      if (channel.topic?.includes("ticket-closed:true")) {
+        await interaction.reply({ content: "تم إغلاق هذا التكت مسبقًا.", flags: MessageFlags.Ephemeral });
+        return;
+      }
       await closeTicketChannel(interaction.guild, channel, interaction.user.id, store, interaction.client);
       await interaction.reply({ content: "تم إغلاق التكت وحفظ نسخة المحادثة.", flags: MessageFlags.Ephemeral });
       return;
@@ -371,7 +375,48 @@ export async function handleTicketButton(interaction: ButtonInteraction, store: 
     return;
   }
 
+  if (interaction.customId === "ticket:reopen") {
+    if (!isStaff) {
+      await interaction.reply({ content: "إعادة فتح التكت مخصصة لفريق الدعم والإدارة.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    if (!channel.topic?.includes("ticket-closed:true")) {
+      await interaction.reply({ content: "التكت مفتوح بالفعل.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const ownerId = channel.topic.match(/ticket-owner:(\d+)/)?.[1];
+    const staffRoleIds = ticketStaffRoles(channel, settings);
+    await channel.permissionOverwrites.edit(guild.id, { ViewChannel: false, SendMessages: false });
+    if (ownerId) await channel.permissionOverwrites.edit(ownerId, { ViewChannel: true, SendMessages: true });
+    for (const roleId of staffRoleIds) {
+      await channel.permissionOverwrites.edit(roleId, { ViewChannel: true, SendMessages: true });
+    }
+    await channel.setTopic(channel.topic.split(";").filter((part) => part !== "ticket-closed:true").join(";"));
+    await channel.setName(channel.name.replace(/^closed-/, "").slice(0, 100));
+    await interaction.update({
+      content: "تم إعادة فتح التكت.",
+      embeds: [],
+      components: []
+    });
+    await channel.send({ content: `تمت إعادة فتح التكت بواسطة ${interaction.user}.`, components: [ticketControlRow(settings)] });
+    return;
+  }
+
+  if (interaction.customId === "ticket:delete") {
+    if (!isStaff) {
+      await interaction.reply({ content: "حذف التكت مخصص لفريق الدعم والإدارة.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await channel.delete("تم حذف التكت من لوحة التحكم");
+    await interaction.reply({ content: "تم حذف التكت.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+
   if (interaction.customId !== "ticket:close") return;
+  if (channel.topic.includes("ticket-closed:true")) {
+    await interaction.reply({ content: "تم إغلاق هذا التكت مسبقًا.", flags: MessageFlags.Ephemeral });
+    return;
+  }
   await closeTicketChannel(guild, channel, interaction.user.id, store, interaction.client);
   await interaction.reply({ content: "تم إغلاق التكت وحفظ نسخة المحادثة.", flags: MessageFlags.Ephemeral });
 }
@@ -399,14 +444,34 @@ async function closeTicketChannel(
   const logChannelId = section?.logChannelId ?? settings.logChannelId;
   const logChannel = logChannelId ? await guild.channels.fetch(logChannelId) : null;
   if (logChannel?.isTextBased() && "send" in logChannel) {
-    await logChannel.send({ content: `نسخة تكت (أُغلق بواسطة <@${closedBy}>)`, files: [attachment] });
+    await logChannel.send({
+      content: `نسخة محادثة التكت ${channel.name}`,
+      files: [attachment],
+      allowedMentions: { parse: [] }
+    });
   } else if (ownerId) {
     const owner = await client.users.fetch(ownerId);
-    await owner.send({ content: `نسخة محادثة التكت ${channel.name}`, files: [attachment] });
+    await owner.send({
+      content: `نسخة محادثة التكت ${channel.name}`,
+      files: [attachment],
+      allowedMentions: { parse: [] }
+    });
   }
-  await channel.permissionOverwrites.edit(guild.id, { ViewChannel: false });
+  if (channel.topic?.includes("ticket-closed:true")) return;
+  await channel.permissionOverwrites.edit(guild.id, { ViewChannel: false, SendMessages: false });
+  if (ownerId) await channel.permissionOverwrites.edit(ownerId, { ViewChannel: false, SendMessages: false });
+  if (closedBy !== ownerId) {
+    await channel.permissionOverwrites.edit(closedBy, { ViewChannel: false, SendMessages: false });
+  }
   await channel.setTopic(`${channel.topic};ticket-closed:true`);
   await channel.setName(`closed-${channel.name}`.slice(0, 100));
+  await channel.send({
+    embeds: [systemEmbed("حذف أو فتح تكت", "اختر إعادة فتح التكت أو حذفه نهائيًا. يظهر هذا الإجراء لفريق الدعم والإدارة.")],
+    components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId("ticket:reopen").setLabel("فتح التكت").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId("ticket:delete").setLabel("حذف التكت").setStyle(ButtonStyle.Danger)
+    )]
+  });
 }
 
 async function readTranscript(channel: TextBasedChannel & { messages: { fetch: (options: { limit: number; before?: string }) => Promise<import("discord.js").Collection<string, import("discord.js").Message>> } }) {

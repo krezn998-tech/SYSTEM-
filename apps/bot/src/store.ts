@@ -101,15 +101,28 @@ export class Store {
   private memoryPendingEdits = new Map<string, PendingEdit>();
   private useFileSettings = false;
   private settingsWriteQueue: Promise<void> = Promise.resolve();
+  private fallbackWriteQueue: Promise<void> = Promise.resolve();
+  private readonly localLevelsPath: string;
+  private readonly localWarningsPath: string;
+  private readonly localPointsPath: string;
+  private readonly localPendingEditsPath: string;
 
   constructor(
     private readonly localSettingsPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../.data/guild-settings.json")
-  ) {}
+  ) {
+    const dataDirectory = dirname(localSettingsPath);
+    this.localLevelsPath = resolve(dataDirectory, "levels.json");
+    this.localWarningsPath = resolve(dataDirectory, "warnings.json");
+    this.localPointsPath = resolve(dataDirectory, "points.json");
+    this.localPendingEditsPath = resolve(dataDirectory, "pending-edits.json");
+  }
 
   async init() {
     if (!process.env.MONGODB_URI) {
       this.useFileSettings = true;
       await this.loadFileSettings();
+      await this.loadFallbackData();
+      console.log("MongoDB URI is not set; using local JSON fallback storage.");
       return;
     }
     this.client = new MongoClient(process.env.MONGODB_URI);
@@ -120,6 +133,8 @@ export class Store {
     this.warnings = database.collection<WarningRecord>("warnings");
     this.points = database.collection<PointRecord>("points");
     this.pendingEdits = database.collection<PendingEdit>("pending_edits");
+    await database.command({ ping: 1 });
+    console.log(`Connected to MongoDB database "${database.databaseName}".`);
   }
 
   async getGuild(guildId: string): Promise<GuildSettings> {
@@ -181,8 +196,15 @@ export class Store {
       );
       if (result) return result.xp;
     }
-    const total = (this.memoryLevels.get(key) ?? 0) + amount;
+    const previous = this.memoryLevels.get(key) ?? 0;
+    const total = previous + amount;
     this.memoryLevels.set(key, total);
+    try {
+      await this.persistFallbackLevels();
+    } catch (error) {
+      this.memoryLevels.set(key, previous);
+      throw error;
+    }
     return total;
   }
 
@@ -220,8 +242,15 @@ export class Store {
       );
       if (result) return result.points;
     }
-    const total = (this.memoryPoints.get(key) ?? 0) + amount;
+    const previous = this.memoryPoints.get(key) ?? 0;
+    const total = previous + amount;
     this.memoryPoints.set(key, total);
+    try {
+      await this.persistFallbackPoints();
+    } catch (error) {
+      this.memoryPoints.set(key, previous);
+      throw error;
+    }
     return total;
   }
 
@@ -251,7 +280,14 @@ export class Store {
       return warning;
     }
     const key = `${guildId}:${userId}`;
-    this.memoryWarnings.set(key, [...(this.memoryWarnings.get(key) ?? []), warning]);
+    const previous = this.memoryWarnings.get(key) ?? [];
+    this.memoryWarnings.set(key, [...previous, warning]);
+    try {
+      await this.persistFallbackWarnings();
+    } catch (error) {
+      this.memoryWarnings.set(key, previous);
+      throw error;
+    }
     return warning;
   }
 
@@ -264,7 +300,15 @@ export class Store {
 
   async createPendingEdit(edit: PendingEdit) {
     if (this.pendingEdits) await this.pendingEdits.insertOne(edit);
-    else this.memoryPendingEdits.set(edit.id, edit);
+    else {
+      this.memoryPendingEdits.set(edit.id, edit);
+      try {
+        await this.persistFallbackPendingEdits();
+      } catch (error) {
+        this.memoryPendingEdits.delete(edit.id);
+        throw error;
+      }
+    }
   }
 
   async getLatestPendingEdit(ownerId: string, guildId?: string) {
@@ -299,12 +343,86 @@ export class Store {
       if (approve) await this.setGuild(edit.proposedSettings);
       edit.status = approve ? "approved" : "rejected";
       if (this.pendingEdits) await this.pendingEdits.updateOne({ id, status: "processing" }, { $set: { status: edit.status } });
+      else await this.persistFallbackPendingEdits();
       return edit;
     } catch (error) {
       if (this.pendingEdits) await this.pendingEdits.updateOne({ id, status: "processing" }, { $set: { status: "pending" } });
-      else edit.status = "pending";
+      else {
+        edit.status = "pending";
+        await this.persistFallbackPendingEdits();
+      }
       throw error;
     }
+  }
+
+  private async loadFallbackData() {
+    await this.loadFallbackMap(this.localLevelsPath, "levels", (value) => {
+      if (!isRecord(value) || typeof value.guildId !== "string" || typeof value.userId !== "string" || typeof value.xp !== "number") return;
+      this.memoryLevels.set(`${value.guildId}:${value.userId}`, value.xp);
+    });
+    await this.loadFallbackMap(this.localPointsPath, "points", (value) => {
+      if (!isRecord(value) || typeof value.guildId !== "string" || typeof value.userId !== "string" || typeof value.points !== "number") return;
+      this.memoryPoints.set(`${value.guildId}:${value.userId}`, value.points);
+    });
+    await this.loadFallbackMap(this.localWarningsPath, "warnings", (value) => {
+      if (!isRecord(value) || typeof value.id !== "string" || typeof value.guildId !== "string" || typeof value.userId !== "string" || typeof value.moderatorId !== "string" || typeof value.reason !== "string" || typeof value.at !== "string") return;
+      const warning = value as unknown as WarningRecord;
+      const key = `${warning.guildId}:${warning.userId}`;
+      this.memoryWarnings.set(key, [...(this.memoryWarnings.get(key) ?? []), warning]);
+    });
+    await this.loadFallbackMap(this.localPendingEditsPath, "pending edits", (value) => {
+      if (!isRecord(value) || typeof value.id !== "string") return;
+      const edit = value as unknown as PendingEdit;
+      this.memoryPendingEdits.set(edit.id, edit);
+    });
+  }
+
+  private async loadFallbackMap(path: string, label: string, apply: (value: unknown) => void) {
+    let serialized: string;
+    try {
+      serialized = await readFile(path, "utf8");
+    } catch (error) {
+      if (isNodeError(error) && error.code === "ENOENT") return;
+      throw error;
+    }
+    const parsed: unknown = JSON.parse(serialized);
+    if (!Array.isArray(parsed)) throw new Error(`Local ${label} file must contain an array.`);
+    for (const value of parsed) apply(value);
+  }
+
+  private async persistFallbackMap(path: string, values: unknown[]) {
+    const write = this.fallbackWriteQueue.catch(() => undefined).then(async () => {
+      await mkdir(dirname(path), { recursive: true });
+      const temporaryPath = `${path}.${process.pid}.tmp`;
+      await writeFile(temporaryPath, JSON.stringify(values, null, 2), { encoding: "utf8", mode: 0o600 });
+      await rename(temporaryPath, path);
+    });
+    this.fallbackWriteQueue = write;
+    await write;
+  }
+
+  private async persistFallbackLevels() {
+    const values = [...this.memoryLevels.entries()].map(([key, xp]) => {
+      const separator = key.indexOf(":");
+      return { guildId: key.slice(0, separator), userId: key.slice(separator + 1), xp };
+    });
+    await this.persistFallbackMap(this.localLevelsPath, values);
+  }
+
+  private async persistFallbackPoints() {
+    const values = [...this.memoryPoints.entries()].map(([key, points]) => {
+      const separator = key.indexOf(":");
+      return { guildId: key.slice(0, separator), userId: key.slice(separator + 1), points };
+    });
+    await this.persistFallbackMap(this.localPointsPath, values);
+  }
+
+  private async persistFallbackWarnings() {
+    await this.persistFallbackMap(this.localWarningsPath, [...this.memoryWarnings.values()].flat());
+  }
+
+  private async persistFallbackPendingEdits() {
+    await this.persistFallbackMap(this.localPendingEditsPath, [...this.memoryPendingEdits.values()]);
   }
 
   private async loadFileSettings() {
