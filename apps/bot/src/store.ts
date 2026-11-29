@@ -127,7 +127,7 @@ export class Store {
     }
     this.client = new MongoClient(process.env.MONGODB_URI);
     await this.client.connect();
-    const database = this.client.db(process.env.MONGODB_DB || "system");
+    const database = this.client.db(process.env.MONGODB_DB || "systembot");
     this.collection = database.collection<GuildSettings>("guilds");
     this.levels = database.collection<LevelRecord>("levels");
     this.warnings = database.collection<WarningRecord>("warnings");

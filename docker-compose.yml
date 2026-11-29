@@ -5,7 +5,7 @@ services:
       - .env
     environment:
       MONGODB_URI: mongodb://database:27017
-      MONGODB_DB: system
+      MONGODB_DB: systembot
       API_URL: http://localhost:3001
       API_PORT: 3001
       DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:3000}
