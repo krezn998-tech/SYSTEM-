@@ -12,6 +12,8 @@ export function allowed(member: GuildMember, settings: GuildSettings, command: s
     kick: PermissionFlagsBits.KickMembers,
     mute: PermissionFlagsBits.ModerateMembers,
     unmute: PermissionFlagsBits.ModerateMembers,
+    timeout: PermissionFlagsBits.ModerateMembers,
+    untimeout: PermissionFlagsBits.ModerateMembers,
     clear: PermissionFlagsBits.ManageMessages,
     warn: PermissionFlagsBits.ModerateMembers,
     warnings: PermissionFlagsBits.ModerateMembers,

@@ -40,7 +40,7 @@ import {
   handleTicketTemplateStyleSelect
 } from "./ticket-manager.js";
 import { makeSettingsEdit, rollbackSettings } from "./ai-config-edit.js";
-import { createPendingEdit, processEditDecision, proposalButtons, proposalMessage, summarizeChangedFields } from "./edit-approval.js";
+import { appliedEditReport, createPendingEdit, processEditDecision, proposalButtons, proposalMessage } from "./edit-approval.js";
 import { logGuildEvent } from "./logging.js";
 import { handleGameButton, handleGameSelect, startSelectedGame, stopActiveGame } from "./games.js";
 import { handlePrefixMessage } from "./prefix.js";
@@ -107,13 +107,18 @@ const commands = [
   new SlashCommandBuilder().setName("play").setDescription("Choose a game to play"),
   new SlashCommandBuilder().setName("stop-game").setDescription("Stop the active game in this channel"),
   new SlashCommandBuilder().setName("points").setDescription("Show the server points leaderboard"),
-  new SlashCommandBuilder().setName("my-points").setDescription("Show your points privately"),
+  new SlashCommandBuilder().setName("my-points").setDescription("Show your points in this channel"),
   new SlashCommandBuilder().setName("hide").setDescription("Hide this channel from @everyone"),
   new SlashCommandBuilder().setName("unhide").setDescription("Show this channel to @everyone"),
   new SlashCommandBuilder().setName("mute").setDescription("Timeout a member")
     .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true))
     .addIntegerOption((option) => option.setName("minutes").setDescription("Minutes").setRequired(true).setMinValue(1)),
+  new SlashCommandBuilder().setName("timeout").setDescription("Timeout a member")
+    .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true))
+    .addIntegerOption((option) => option.setName("minutes").setDescription("Minutes").setRequired(true).setMinValue(1)),
   new SlashCommandBuilder().setName("unmute").setDescription("Remove a member timeout")
+    .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true)),
+  new SlashCommandBuilder().setName("untimeout").setDescription("Remove a member timeout")
     .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true)),
   new SlashCommandBuilder().setName("kick").setDescription("Kick a member")
     .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true))
@@ -246,9 +251,7 @@ client.on("interactionCreate", async (interaction: Interaction) => {
             ? await refreshTicketTemplatePanels(client, edit.proposedSettings.ticketTemplates)
             : [];
           await interaction.editReply(action === "approve"
-            ? refreshFailures.length
-              ? `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, edit.proposedSettings)}\nتعذر تحديث لوحات التكت التالية: ${refreshFailures.join("، ")}.`
-              : `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, edit.proposedSettings)}`
+            ? appliedEditReport(edit.request, before, edit.proposedSettings, refreshFailures)
             : "تم رفض المسودة ولم تتغير الإعدادات.");
         } else if (interaction.customId.startsWith("ticket-template:")) {
           await handleTicketTemplateButton(interaction, store);
@@ -314,6 +317,8 @@ client.on("interactionCreate", async (interaction: Interaction) => {
     kick: "moderation",
     mute: "moderation",
     unmute: "moderation",
+    timeout: "moderation",
+    untimeout: "moderation",
     warn: "moderation",
     warnings: "moderation",
     lock: "moderation",
@@ -356,7 +361,7 @@ client.on("interactionCreate", async (interaction: Interaction) => {
       }
       case "my-points": {
         const points = await store.getPoints(interaction.guild.id, interaction.user.id);
-        await interaction.reply({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)], flags: MessageFlags.Ephemeral });
+        await interaction.reply({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)] });
         break;
       }
       case "hide":
@@ -379,7 +384,8 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         await interaction.reply({ embeds: [systemEmbed("تم إيقاف اللعبة", "أُغلقت اللعبة النشطة في هذه القناة.")] });
         break;
       }
-      case "mute": {
+      case "mute":
+      case "timeout": {
         const target = interaction.options.getMember("member");
         const minutes = interaction.options.getInteger("minutes", true);
         if (!target || !("timeout" in target)) throw new Error("Invalid member");
@@ -389,7 +395,8 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         await interaction.reply({ embeds: [systemEmbed("تم كتم العضو", `<@${target.id}> لمدة ${minutes} دقيقة`)] });
         break;
       }
-      case "unmute": {
+      case "unmute":
+      case "untimeout": {
         const target = interaction.options.getMember("member");
         if (!target || !("timeout" in target)) throw new Error("Invalid member");
         if (!canModerateMember(member, target, interaction.guild.members.me)) throw new Error("لا يمكنك استهداف عضو رتبته مساوية أو أعلى من رتبتك أو رتبة البوت.");

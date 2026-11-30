@@ -43,6 +43,10 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     "إظهار": "unhide",
     "نقاط": "points",
     "نقاطي": "my-points",
+    "تايم-اوت": "timeout",
+    "تايم_اوت": "timeout",
+    "فك-التايم-اوت": "untimeout",
+    "فك_التايم_اوت": "untimeout",
     "فك-التايم": "unmute",
     "فك_التايم": "unmute"
   };
@@ -54,6 +58,8 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     kick: "moderation",
     mute: "moderation",
     unmute: "moderation",
+    timeout: "moderation",
+    untimeout: "moderation",
     warn: "moderation",
     warnings: "moderation",
     lock: "moderation",
@@ -97,8 +103,8 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     case "مساعدة":
       await message.reply({
         embeds: [systemEmbed("الأوامر المتاحة", [
-          "`/ban` و `/kick` و `/mute` لإدارة الأعضاء",
-          "`/unmute` أو `+unmute @member` لفك التايم، و`/my-points` أو `+نقاطي` لعرض نقاطك بشكل خاص",
+          "`/ban` و`/kick` و`/timeout` لإدارة الأعضاء",
+          "`/untimeout` أو `+untimeout @member` لفك التايم، و`/my-points` أو `+نقاطي` لعرض نقاطك في القناة",
           "`/setting` ← التكتات لإدارة القوالب",
           "`/points` لعرض نقاط السيرفر",
           "`/hide` و`/unhide` لإخفاء القناة أو إظهارها",
@@ -118,12 +124,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     }
     case "my-points": {
       const points = await store.getPoints(message.guild.id, message.author.id);
-      try {
-        await message.author.send({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)] });
-        await message.reply("أرسلت رصيد نقاطك في الخاص.");
-      } catch {
-        await message.reply("تعذر إرسال رسالة خاصة. استخدم `/my-points` لعرض رصيدك بشكل خاص.");
-      }
+      await message.reply({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)] });
       return;
     }
     case "clear":
@@ -144,10 +145,11 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       return;
     }
     case "mute":
+    case "timeout":
     case "ميوت": {
       const minutes = Number(args[1]);
       if (!mentioned || !Number.isInteger(minutes) || minutes < 1 || minutes > 40320) {
-        await message.reply({ embeds: [usageEmbed(`${prefix}mute`, `${prefix}mute @member 10`)] });
+        await message.reply({ embeds: [usageEmbed(`${prefix}${command}`, `${prefix}${command} @member 10`)] });
         return;
       }
       if (!canActOnTarget(mentioned)) {
@@ -160,6 +162,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       return;
     }
     case "unmute":
+    case "untimeout":
     case "فك-التايم":
     case "فك_التايم": {
       if (!mentioned) {

@@ -32,8 +32,8 @@ const editableCommands = [
   ["ping", "فحص الاتصال"],
   ["ban", "حظر"],
   ["kick", "طرد"],
-  ["mute", "إيقاف مؤقت"],
-  ["unmute", "فك الإيقاف المؤقت"],
+  ["timeout", "تايم أوت"],
+  ["untimeout", "فك التايم أوت"],
   ["warn", "تحذير"],
   ["warnings", "عرض التحذيرات"],
   ["clear", "مسح الرسائل"],
@@ -585,7 +585,7 @@ export async function handleSettingsModal(interaction: ModalSubmitInteraction, s
     const request = interaction.fields.getTextInputValue("request").trim();
     if (!request) throw new Error("اكتب التعديل المطلوب.");
     await interaction.deferReply();
-    await interaction.editReply({ content: "جارٍ إعداد مسودة التعديل من Gemini؛ قد يستغرق ذلك حتى دقيقة." });
+    await interaction.editReply({ content: `تم استلام طلبك بالذكاء الاصطناعي: **${request.slice(0, 400)}**\nجارٍ تحليله وإعداد مسودة للتعديل؛ قد يستغرق ذلك حتى دقيقة.` });
     let proposed: GuildSettings;
     try {
       proposed = await makeSettingsEdit(settings, request);

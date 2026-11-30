@@ -132,6 +132,17 @@ function describeValue(field: keyof GuildSettings, value: GuildSettings[keyof Gu
   return "تم تحديث الإعداد";
 }
 
+export function appliedEditReport(request: string, before: GuildSettings, after: GuildSettings, refreshFailures: string[] = []) {
+  return [
+    "**تمت الموافقة وتطبيق التغييرات**",
+    `الطلب: ${request.replaceAll("@", "＠").slice(0, 400)}`,
+    `التفاصيل:\n${summarizeChangedFields(before, after)}`,
+    refreshFailures.length
+      ? `تعذر تحديث لوحات التكت التالية: ${refreshFailures.join("، ")}.`
+      : "تم تحديث كل إعدادات المسودة بنجاح."
+  ].join("\n");
+}
+
 export async function processEditDecision(store: Store, ownerIds: ReadonlySet<string>, message: Message) {
   const decision = message.content.trim();
   const ownerId = message.author.id;
@@ -148,9 +159,7 @@ export async function processEditDecision(store: Store, ownerIds: ReadonlySet<st
     ? await refreshTicketTemplatePanels(message.client, decided.proposedSettings.ticketTemplates)
     : [];
   await message.reply(approve
-    ? refreshFailures.length
-      ? `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, decided.proposedSettings)}\nتعذر تحديث لوحات التكت التالية: ${refreshFailures.join("، ")}.`
-      : `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, decided.proposedSettings)}`
+    ? appliedEditReport(decided.request, before, decided.proposedSettings, refreshFailures)
     : "تم رفض المسودة ولم تتغير الإعدادات.");
   return true;
 }
