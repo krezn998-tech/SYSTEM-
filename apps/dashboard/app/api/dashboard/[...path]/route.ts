@@ -37,9 +37,6 @@ async function proxy(request: NextRequest, context: RouteContext) {
     const availableIds = new Set(available.map((guild) => guild.id));
     return NextResponse.json(botGuilds.filter((guild) => availableIds.has(guild.id)));
   } else if (["ai-edit", "rollback"].includes(route) && request.method === "POST") {
-    if (!process.env.BOT_OWNER_ID || session.user.id !== process.env.BOT_OWNER_ID) {
-      return NextResponse.json({ error: "هذا الإجراء مخصص لمالك البوت." }, { status: 403 });
-    }
     const requestBody = await request.text();
     if (requestBody.length > 32_000) return NextResponse.json({ error: "حجم الطلب أكبر من المسموح." }, { status: 413 });
     let data: { guildId?: unknown; request?: unknown };

@@ -15,7 +15,7 @@ All-in-one Discord bot and Arabic web control panel.
    - `DISCORD_TOKEN`
    - `DISCORD_CLIENT_ID` (the application's ID from Developer Portal > General Information, not a server ID; use the token from that same application)
    - `DISCORD_CLIENT_SECRET`
-   - `BOT_OWNER_ID` (your Discord user ID)
+   - `BOT_OWNER_ID` (optional override; otherwise the Discord application/team owner is detected automatically)
 3. Keep the generated `SESSION_SECRET` and `BOT_API_KEY` values in `.env`; do not share or commit this file.
 4. Add `http://localhost:3000/api/auth/discord/callback` to the Discord application's OAuth2 redirect URLs.
 5. Enable the **Server Members**, **Message Content**, and **Guild Voice States** intents in the Discord Developer Portal.
@@ -37,7 +37,7 @@ Open [http://localhost:3000](http://localhost:3000). The bot API listens on port
 - If MongoDB is not configured, guild settings (including ticket templates) are saved to the ignored `.data/guild-settings.json` file. Bot-owner checks use the Discord application owner/team admins automatically, with `BOT_OWNER_ID` as an optional override.
 - Dashboard editing controls are shown only for servers where the signed-in user can manage the server and the bot is installed. The invite button requests the bot permissions required by these features.
 - Dashboard configuration covers module toggles, prefixes, aliases, command role IDs, logs/welcome channels, XP settings, welcome embeds, and AI change history. Ticket templates are managed from `/setting` inside Discord.
-- `/setting` → **الذكاء الاصطناعي** contains the AI edit and settings rollback controls. The dashboard AI editor also creates a preview proposal. Both update existing ticket template text and button settings without changing channel/role IDs or creating code. The owner can approve with its button or `+ موافق`, and reject with `+ غير موافق`. Nothing is applied before approval; generated code is never executed.
+- `/setting` → **الذكاء الاصطناعي** contains the AI edit and settings rollback controls. The dashboard AI editor also creates a preview proposal. Each proposal is scoped to the selected server and changes only that server's settings; it cannot change bot source code or another server's settings. Ticket edits do not change channel/role IDs. The owner can approve with its button or `+ موافق`, and reject with `+ غير موافق`. Nothing is applied before approval; generated code is never executed.
 
 ## Run on an always-on server
 

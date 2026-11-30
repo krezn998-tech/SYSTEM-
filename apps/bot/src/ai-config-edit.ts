@@ -21,7 +21,8 @@ const editableKeys = new Set([
 export async function makeSettingsEdit(current: GuildSettings, request: string) {
   const { aiChangelog: priorHistory, ...currentSettings } = current;
   const prompt = [
-    "Convert the request into a JSON patch for Discord bot settings only.",
+    `Convert the request into a JSON patch for this Discord server's settings only (guild ID: ${current.guildId}).`,
+    "Apply changes only to this server. Never modify bot source code or settings for any other server.",
     "Never return source code, shell commands, extra keys, or markdown.",
     "Allowed keys: modules, prefixes, aliases, commandRoles, logChannelId, welcomeChannelId, ticketTemplates, levelRewards, levelSettings, embeds.",
     "For ticketTemplates, return only existing templates identified by id, and only change name, welcomeMessage, panelMessage, buttonLabel, buttonStyle, or existing catalog item names. Never change ids, roles, channels, or add/remove templates/catalog items.",
@@ -36,6 +37,7 @@ export async function makeSettingsEdit(current: GuildSettings, request: string) 
   const { aiChangelog: snapshotHistory, ...snapshot } = current;
   const next = structuredClone(current);
   Object.assign(next, patch);
+  if (next.guildId !== current.guildId) throw new Error("لا يمكن نقل إعدادات التعديل إلى سيرفر آخر.");
   if (patch.modules) next.modules = { ...current.modules, ...patch.modules };
   if (patch.aliases) next.aliases = { ...current.aliases, ...patch.aliases };
   if (patch.commandRoles) next.commandRoles = { ...current.commandRoles, ...patch.commandRoles };

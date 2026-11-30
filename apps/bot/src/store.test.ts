@@ -97,4 +97,21 @@ describe("Store", () => {
     await store.decidePendingEdit("proposal", "owner", true);
     expect((await store.getGuild("guild")).modules.games).toBe(false);
   });
+
+  it("rejects a pending edit whose settings belong to another server", async () => {
+    const store = new Store();
+    const otherGuildSettings = await store.getGuild("other-guild");
+    await expect(store.createPendingEdit({
+      id: "cross-server-proposal",
+      guildId: "guild",
+      ownerId: "owner",
+      request: "change settings",
+      proposedSettings: otherGuildSettings,
+      createdAt: new Date().toISOString(),
+      status: "pending"
+    })).rejects.toThrow("لا تطابق السيرفر المحدد");
+
+    expect((await store.getGuild("guild")).guildId).toBe("guild");
+    expect((await store.getGuild("other-guild")).guildId).toBe("other-guild");
+  });
 });

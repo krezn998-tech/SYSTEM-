@@ -299,6 +299,9 @@ export class Store {
   }
 
   async createPendingEdit(edit: PendingEdit) {
+    if (edit.proposedSettings.guildId !== edit.guildId) {
+      throw new Error("إعدادات المسودة لا تطابق السيرفر المحدد.");
+    }
     if (this.pendingEdits) await this.pendingEdits.insertOne(edit);
     else {
       this.memoryPendingEdits.set(edit.id, edit);
@@ -340,7 +343,12 @@ export class Store {
     if (!edit) throw new Error("انتهت صلاحية المقترح أو تمت مراجعته مسبقًا.");
 
     try {
-      if (approve) await this.setGuild(edit.proposedSettings);
+      if (approve) {
+        if (edit.proposedSettings.guildId !== edit.guildId) {
+          throw new Error("إعدادات المسودة لا تطابق السيرفر المحدد.");
+        }
+        await this.setGuild(edit.proposedSettings);
+      }
       edit.status = approve ? "approved" : "rejected";
       if (this.pendingEdits) await this.pendingEdits.updateOne({ id, status: "processing" }, { $set: { status: edit.status } });
       else await this.persistFallbackPendingEdits();
