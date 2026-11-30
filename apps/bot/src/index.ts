@@ -107,11 +107,14 @@ const commands = [
   new SlashCommandBuilder().setName("play").setDescription("Choose a game to play"),
   new SlashCommandBuilder().setName("stop-game").setDescription("Stop the active game in this channel"),
   new SlashCommandBuilder().setName("points").setDescription("Show the server points leaderboard"),
+  new SlashCommandBuilder().setName("my-points").setDescription("Show your points privately"),
   new SlashCommandBuilder().setName("hide").setDescription("Hide this channel from @everyone"),
   new SlashCommandBuilder().setName("unhide").setDescription("Show this channel to @everyone"),
   new SlashCommandBuilder().setName("mute").setDescription("Timeout a member")
     .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true))
     .addIntegerOption((option) => option.setName("minutes").setDescription("Minutes").setRequired(true).setMinValue(1)),
+  new SlashCommandBuilder().setName("unmute").setDescription("Remove a member timeout")
+    .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true)),
   new SlashCommandBuilder().setName("kick").setDescription("Kick a member")
     .addUserOption((option) => option.setName("member").setDescription("Member").setRequired(true))
     .addStringOption((option) => option.setName("reason").setDescription("Reason")),
@@ -310,6 +313,7 @@ client.on("interactionCreate", async (interaction: Interaction) => {
     ban: "moderation",
     kick: "moderation",
     mute: "moderation",
+    unmute: "moderation",
     warn: "moderation",
     warnings: "moderation",
     lock: "moderation",
@@ -350,6 +354,11 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         await interaction.reply({ embeds: [systemEmbed("لوحة نقاط السيرفر", lines.join("\n") || "لا توجد نقاط مسجلة بعد.")] });
         break;
       }
+      case "my-points": {
+        const points = await store.getPoints(interaction.guild.id, interaction.user.id);
+        await interaction.reply({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)], flags: MessageFlags.Ephemeral });
+        break;
+      }
       case "hide":
       case "unhide": {
         if (interaction.channel?.type !== ChannelType.GuildText && interaction.channel?.type !== ChannelType.GuildAnnouncement) {
@@ -378,6 +387,15 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         await target.timeout(minutes * 60_000);
         await logGuildEvent(interaction.guild, store, "إيقاف مؤقت", `العضو: <@${target.id}>\nالمنفذ: ${interaction.user}\nالمدة: ${minutes} دقيقة`);
         await interaction.reply({ embeds: [systemEmbed("تم كتم العضو", `<@${target.id}> لمدة ${minutes} دقيقة`)] });
+        break;
+      }
+      case "unmute": {
+        const target = interaction.options.getMember("member");
+        if (!target || !("timeout" in target)) throw new Error("Invalid member");
+        if (!canModerateMember(member, target, interaction.guild.members.me)) throw new Error("لا يمكنك استهداف عضو رتبته مساوية أو أعلى من رتبتك أو رتبة البوت.");
+        await target.timeout(null);
+        await logGuildEvent(interaction.guild, store, "فك الإيقاف المؤقت", `العضو: <@${target.id}>\nالمنفذ: ${interaction.user}`);
+        await interaction.reply({ embeds: [systemEmbed("تم فك الإيقاف المؤقت", `<@${target.id}>`)] });
         break;
       }
       case "kick": {

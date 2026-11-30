@@ -33,6 +33,7 @@ const editableCommands = [
   ["ban", "حظر"],
   ["kick", "طرد"],
   ["mute", "إيقاف مؤقت"],
+  ["unmute", "فك الإيقاف المؤقت"],
   ["warn", "تحذير"],
   ["warnings", "عرض التحذيرات"],
   ["clear", "مسح الرسائل"],
@@ -41,6 +42,7 @@ const editableCommands = [
   ["hide", "إخفاء القناة"],
   ["unhide", "إظهار القناة"],
   ["points", "عرض النقاط"],
+  ["my-points", "عرض نقاطي"],
   ["nickname", "تغيير اللقب"],
   ["role", "إضافة أو إزالة رتبة"],
   ["play", "الألعاب"],
@@ -442,7 +444,7 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
       return;
     }
     const command = interaction.values[0];
-    if (!editableCommands.some(([value]) => value === command)) throw new Error("الأمر المختار غير صالح.");
+    if (command === "setting" || !editableCommands.some(([value]) => value === command)) throw new Error("الأمر المختار غير صالح.");
     const modal = new ModalBuilder().setCustomId(`setting:alias-edit:${command}`).setTitle(`اختصارات ${command}`);
     const aliases = new TextInputBuilder()
       .setCustomId("aliases")
@@ -633,7 +635,7 @@ export async function handleSettingsModal(interaction: ModalSubmitInteraction, s
     settings.commandPoints[command] = points;
   } else if (interaction.customId.startsWith("setting:alias-edit:")) {
     const command = interaction.customId.slice("setting:alias-edit:".length);
-    if (!editableCommands.some(([value]) => value === command)) throw new Error("الأمر المختار غير صالح.");
+    if (command === "setting" || !editableCommands.some(([value]) => value === command)) throw new Error("الأمر المختار غير صالح.");
     const aliases = interaction.fields.getTextInputValue("aliases")
       .split(/[,\n]/)
       .map((item) => item.trim())
@@ -669,7 +671,7 @@ function aliasCommandSelector() {
     new StringSelectMenuBuilder()
       .setCustomId("setting:alias-command")
       .setPlaceholder("اختر الأمر")
-      .addOptions(editableCommands.map(([value, name]) => ({
+      .addOptions(editableCommands.filter(([value]) => value !== "setting").map(([value, name]) => ({
         label: name,
         value,
         description: value

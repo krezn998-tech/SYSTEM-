@@ -41,7 +41,10 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     "إخفاء": "hide",
     "اظهار": "unhide",
     "إظهار": "unhide",
-    "نقاط": "points"
+    "نقاط": "points",
+    "نقاطي": "my-points",
+    "فك-التايم": "unmute",
+    "فك_التايم": "unmute"
   };
   const command = Object.entries(settings.aliases).find(([name, aliases]) =>
     name.toLocaleLowerCase() === normalized || aliases.some((alias) => alias.toLocaleLowerCase() === normalized)
@@ -50,6 +53,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     ban: "moderation",
     kick: "moderation",
     mute: "moderation",
+    unmute: "moderation",
     warn: "moderation",
     warnings: "moderation",
     lock: "moderation",
@@ -81,7 +85,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     return;
   }
   const commandPoints = settings.commandPoints[command] ?? settings.commandUsagePoints;
-  if (commandPoints > 0) {
+  if (command !== "my-points" && commandPoints > 0) {
     await store.addPoints(message.guild.id, message.author.id, commandPoints);
   }
   const canActOnTarget = (target: GuildMember) =>
@@ -94,6 +98,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       await message.reply({
         embeds: [systemEmbed("الأوامر المتاحة", [
           "`/ban` و `/kick` و `/mute` لإدارة الأعضاء",
+          "`/unmute` أو `+unmute @member` لفك التايم، و`/my-points` أو `+نقاطي` لعرض نقاطك بشكل خاص",
           "`/setting` ← التكتات لإدارة القوالب",
           "`/points` لعرض نقاط السيرفر",
           "`/hide` و`/unhide` لإخفاء القناة أو إظهارها",
@@ -109,6 +114,16 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       const leaderboard = await store.getPointLeaderboard(message.guild.id, 10);
       const lines = leaderboard.map((record, index) => `**${index + 1}.** <@${record.userId}> — **${record.points}** نقطة`);
       await message.reply({ embeds: [systemEmbed("لوحة نقاط السيرفر", lines.join("\n") || "لا توجد نقاط مسجلة بعد.")] });
+      return;
+    }
+    case "my-points": {
+      const points = await store.getPoints(message.guild.id, message.author.id);
+      try {
+        await message.author.send({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)] });
+        await message.reply("أرسلت رصيد نقاطك في الخاص.");
+      } catch {
+        await message.reply("تعذر إرسال رسالة خاصة. استخدم `/my-points` لعرض رصيدك بشكل خاص.");
+      }
       return;
     }
     case "clear":
@@ -142,6 +157,22 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       await mentioned.timeout(minutes * 60_000, args.slice(2).join(" ") || undefined);
       await logGuildEvent(message.guild, store, "إيقاف مؤقت", `العضو: <@${mentioned.id}>\nالمنفذ: ${message.author}\nالمدة: ${minutes} دقيقة`);
       await message.reply({ embeds: [systemEmbed("تم إيقاف العضو مؤقتًا", `<@${mentioned.id}> لمدة ${minutes} دقيقة`)] });
+      return;
+    }
+    case "unmute":
+    case "فك-التايم":
+    case "فك_التايم": {
+      if (!mentioned) {
+        await message.reply({ embeds: [usageEmbed(`${prefix}unmute`, `${prefix}unmute @member`)] });
+        return;
+      }
+      if (!canActOnTarget(mentioned)) {
+        await message.reply("لا يمكنك استهداف عضو رتبته مساوية أو أعلى من رتبتك أو رتبة البوت.");
+        return;
+      }
+      await mentioned.timeout(null, args.slice(1).join(" ") || undefined);
+      await logGuildEvent(message.guild, store, "فك الإيقاف المؤقت", `العضو: <@${mentioned.id}>\nالمنفذ: ${message.author}`);
+      await message.reply({ embeds: [systemEmbed("تم فك الإيقاف المؤقت", `<@${mentioned.id}>`)] });
       return;
     }
     case "warn": {
