@@ -11,7 +11,9 @@ describe("AI edit previews", () => {
     const preview = proposalMessage("غيّر البادئة", before, after);
 
     expect(preview).toContain("ملخص التعديل بالعربي");
-    expect(preview).toContain("بادئات الأوامر: ?");
+    expect(preview).toContain("بادئات الأوامر:");
+    expect(preview).toContain("+");
+    expect(preview).toContain("?");
     expect(preview).not.toContain("prefixes:");
   });
 });

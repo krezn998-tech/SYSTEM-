@@ -48,13 +48,52 @@ export function proposalMessage(request: string, before: GuildSettings, after: G
     embeds: "قوالب الرسائل",
     aiChangelog: "سجل التعديلات"
   };
-  const diff = changed.map((field) => `• ${labels[field]}: ${describeValue(field, after[field])}`).join("\n");
+  const diff = summarizeChangedFields(before, after);
   return [
     "**مسودة تعديل — لم تُطبّق بعد**",
     `الطلب: ${request.replaceAll("@", "＠").slice(0, 400)}`,
     `ملخص التعديل بالعربي:\n${diff || "لا توجد تغييرات"}`,
     "للتطبيق اكتب `+ موافق` أو اضغط الزر. للرفض اكتب `+ غير موافق`."
   ].join("\n");
+}
+
+export function summarizeChangedFields(before: GuildSettings, after: GuildSettings) {
+  const fields: Array<keyof GuildSettings> = [
+    "modules", "prefixes", "aliases", "commandRoles", "commandPoints", "logChannelId", "welcomeChannelId", "ticketTemplates",
+    "ticketClaimKeyword", "ticketClaimRoleIds", "ticketOwnerRoleIds", "ticketHelpRoleIds", "ticketAllowedAfterClaimRoleIds", "ticketCounter",
+    "levelSettings", "levelRewards", "embeds"
+  ];
+  const labels: Record<keyof GuildSettings, string> = {
+    guildId: "معرّف السيرفر",
+    modules: "حالة الأنظمة",
+    prefixes: "بادئات الأوامر",
+    commandRoles: "الرتب المسموح لها بالأوامر",
+    aliases: "اختصارات الأوامر",
+    ticketClaimLabel: "اسم زر استلام التكت",
+    ticketCloseLabel: "اسم زر إغلاق التكت",
+    ticketTemplates: "قوالب التكت",
+    ticketStaffRoleIds: "رتب فريق التكت",
+    logChannelId: "قناة السجلات",
+    welcomeChannelId: "قناة الترحيب",
+    levelRewards: "مكافآت المستويات",
+    levelXp: "خبرة الأعضاء",
+    levelSettings: "إعدادات الخبرة",
+    commandUsagePoints: "نقاط استخدام الأوامر",
+    commandPoints: "نقاط كل أمر",
+    ticketClaimPoints: "نقاط استلام التكت",
+    ticketClaimKeyword: "كلمة استلام التكت",
+    ticketClaimRoleIds: "رتب استلام التكت",
+    ticketOwnerRoleIds: "رتب مساعدة الأونر",
+    ticketHelpRoleIds: "رتب مساعدة الإدارة",
+    ticketAllowedAfterClaimRoleIds: "رتب الكتابة بعد الاستلام",
+    ticketCounter: "عداد التكتات",
+    embeds: "قوالب الرسائل",
+    aiChangelog: "سجل التعديلات"
+  };
+  const changed = fields.filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]));
+  return changed.map((field) =>
+    `• ${labels[field]}: ${describeValue(field, before[field])} ← ${describeValue(field, after[field])}`
+  ).join("\n") || "لا توجد تغييرات";
 }
 
 function describeValue(field: keyof GuildSettings, value: GuildSettings[keyof GuildSettings]) {
@@ -103,14 +142,15 @@ export async function processEditDecision(store: Store, ownerIds: ReadonlySet<st
     await message.reply("لا توجد مسودة بانتظار المراجعة.");
     return true;
   }
+  const before = await store.getGuild(message.guild?.id ?? edit.guildId);
   const decided = await store.decidePendingEdit(edit.id, ownerId, approve);
   const refreshFailures = approve
     ? await refreshTicketTemplatePanels(message.client, decided.proposedSettings.ticketTemplates)
     : [];
   await message.reply(approve
     ? refreshFailures.length
-      ? `تم حفظ التعديل، لكن تعذر تحديث لوحات التكت التالية: ${refreshFailures.join("، ")}.`
-      : "تمت الموافقة وتطبيق الإعدادات."
+      ? `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, decided.proposedSettings)}\nتعذر تحديث لوحات التكت التالية: ${refreshFailures.join("، ")}.`
+      : `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, decided.proposedSettings)}`
     : "تم رفض المسودة ولم تتغير الإعدادات.");
   return true;
 }
@@ -122,6 +162,9 @@ export function createPendingEdit(
   request: string,
   proposedSettings: GuildSettings
 ): PendingEdit {
+  if (proposedSettings.guildId !== guildId) {
+    throw new Error("إعدادات المسودة لا تطابق السيرفر المحدد.");
+  }
   return {
     id,
     guildId,

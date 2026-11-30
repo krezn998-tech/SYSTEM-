@@ -40,7 +40,7 @@ import {
   handleTicketTemplateStyleSelect
 } from "./ticket-manager.js";
 import { makeSettingsEdit, rollbackSettings } from "./ai-config-edit.js";
-import { createPendingEdit, processEditDecision, proposalButtons, proposalMessage } from "./edit-approval.js";
+import { createPendingEdit, processEditDecision, proposalButtons, proposalMessage, summarizeChangedFields } from "./edit-approval.js";
 import { logGuildEvent } from "./logging.js";
 import { handleGameButton, handleGameSelect, startSelectedGame, stopActiveGame } from "./games.js";
 import { handlePrefixMessage } from "./prefix.js";
@@ -83,6 +83,7 @@ function isBotOwner(userId: string) {
 }
 
 async function discoverBotOwners() {
+  if (botOwnerIds.size > 0) return;
   try {
     const applicationManager = client.application;
     if (!applicationManager) throw new Error("Discord application information is not available.");
@@ -90,9 +91,6 @@ async function discoverBotOwners() {
     const owner = application.owner;
     if (owner && "ownerId" in owner) {
       if (owner.ownerId) botOwnerIds.add(owner.ownerId);
-      for (const teamMember of owner.members.values()) {
-        if (teamMember.role === "admin") botOwnerIds.add(teamMember.id);
-      }
     } else if (owner) {
       botOwnerIds.add(owner.id);
     }
@@ -234,16 +232,21 @@ client.on("interactionCreate", async (interaction: Interaction) => {
             await interaction.reply({ content: "زر غير صالح.", flags: MessageFlags.Ephemeral });
             return;
           }
-          await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+          if (!interaction.guild) {
+            await interaction.reply({ content: "هذا الإجراء متاح داخل السيرفر فقط.", flags: MessageFlags.Ephemeral });
+            return;
+          }
+          await interaction.deferReply();
+          const before = await store.getGuild(interaction.guild.id);
           const edit = await store.decidePendingEdit(proposalId, interaction.user.id, action === "approve");
           const refreshFailures = action === "approve"
             ? await refreshTicketTemplatePanels(client, edit.proposedSettings.ticketTemplates)
             : [];
           await interaction.editReply(action === "approve"
             ? refreshFailures.length
-              ? `تم حفظ التعديل، لكن تعذر تحديث لوحات التكت التالية: ${refreshFailures.join("، ")}.`
-              : "تمت الموافقة وتطبيق التغييرات."
-            : "تم رفض المسودة.");
+              ? `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, edit.proposedSettings)}\nتعذر تحديث لوحات التكت التالية: ${refreshFailures.join("، ")}.`
+              : `تمت الموافقة وتطبيق التغييرات:\n${summarizeChangedFields(before, edit.proposedSettings)}`
+            : "تم رفض المسودة ولم تتغير الإعدادات.");
         } else if (interaction.customId.startsWith("ticket-template:")) {
           await handleTicketTemplateButton(interaction, store);
         } else if (interaction.customId.startsWith("setting:")) {
