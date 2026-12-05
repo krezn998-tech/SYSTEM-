@@ -262,7 +262,20 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       return;
     case "role": {
       const action = args.find((item) => item === "add" || item === "remove" || item === "اضافة" || item === "إضافة" || item === "ازالة" || item === "إزالة");
-      const role = message.mentions.roles.first();
+      let role = message.mentions.roles.first();
+      if (!role) {
+        const roleName = args
+          .filter((item) => item !== action && !item.startsWith("<@"))
+          .join(" ")
+          .replace(/^<@&\d+>\s*/, "")
+          .trim();
+        if (roleName) {
+          role = message.guild.roles.cache.find((item) =>
+            item.name.localeCompare(roleName, "ar", { sensitivity: "base" }) === 0 ||
+            item.name.toLocaleLowerCase("ar") === roleName.toLocaleLowerCase("ar")
+          );
+        }
+      }
       if (!mentioned || !role || !action) {
         await message.reply({ embeds: [usageEmbed(`${prefix}role`, `${prefix}role @member add @role`)] });
         return;

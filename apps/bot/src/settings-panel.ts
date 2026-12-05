@@ -53,6 +53,28 @@ const editableCommands = [
   ["setting", "لوحة الإعدادات"]
 ];
 
+export function ticketSettingsPanel(settings: GuildSettings) {
+  return {
+    embeds: [systemEmbed(
+      "إدارة التكتات",
+      `استلام التكت: **${settings.ticketClaimKeyword}** · نقاط الاستلام: **${settings.ticketClaimPoints}**\nرتب الاستلام والكتابة والمساعدة قابلة للتعديل بدون مغادرة هذه الصفحة.`
+    )],
+    components: [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:ticket-templates").setLabel("التكتات والقوالب").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId("setting:ticket-claim-config").setLabel("كلمة ونقاط الاستلام").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:ticket-claim-roles").setLabel("رتب الاستلام").setStyle(ButtonStyle.Secondary)
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:ticket-owner-help").setLabel("رتب المساعدة والأونر").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:ticket-help-roles").setLabel("رتب الإدارة").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:ticket-after-claim").setLabel("الكتابة بعد الاستلام").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:home").setLabel("رجوع").setStyle(ButtonStyle.Secondary)
+      )
+    ]
+  };
+}
+
 export function settingsDashboard(settings: GuildSettings) {
   return {
     embeds: [settingsEmbed(settings)],
@@ -341,14 +363,7 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
       return;
     }
     if (section === "tickets") {
-      await interaction.update({
-        embeds: [systemEmbed("إدارة التكتات", "أنشئ قوالب التكت وعدّلها هنا. اختر تصنيفًا من قنوات السيرفر، وقناة لنشر لوحة التكت.")],
-        components: [
-          new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder().setCustomId("setting:ticket-templates").setLabel("إدارة التكتات كاملة").setStyle(ButtonStyle.Primary)
-          ),
-        ]
-      });
+      await interaction.update(ticketSettingsPanel(settings));
       return;
     }
     if (section === "points") {
@@ -497,25 +512,25 @@ export async function handleSettingsRoleSelect(interaction: RoleSelectMenuIntera
   if (interaction.customId === "setting:ticket-claim-role") {
     settings.ticketClaimRoleIds = interaction.values;
     await store.setGuild(settings);
-    await interaction.update({ embeds: [systemEmbed("تم حفظ رتب الاستلام", "سُجلت الرتب المسموح لها بكتابة كلمة الاستلام.")], components: [] });
+    await interaction.update(ticketSettingsPanel(settings));
     return;
   }
   if (interaction.customId === "setting:ticket-owner-role") {
     settings.ticketOwnerRoleIds = interaction.values;
     await store.setGuild(settings);
-    await interaction.update({ embeds: [systemEmbed("تم حفظ رتب الأونر", "سيُمنشن البوت هذه الرتب عند طلب مساعدة الأونر.")], components: [] });
+    await interaction.update(ticketSettingsPanel(settings));
     return;
   }
   if (interaction.customId === "setting:ticket-help-role") {
     settings.ticketHelpRoleIds = interaction.values;
     await store.setGuild(settings);
-    await interaction.update({ embeds: [systemEmbed("تم حفظ رتب مساعدة الإدارة", "فقط هذه الرتب تستطيع استخدام زر مساعدة الإدارة.")], components: [] });
+    await interaction.update(ticketSettingsPanel(settings));
     return;
   }
   if (interaction.customId === "setting:ticket-after-claim-role") {
     settings.ticketAllowedAfterClaimRoleIds = interaction.values;
     await store.setGuild(settings);
-    await interaction.update({ embeds: [systemEmbed("تم حفظ رتب الكتابة", "ستبقى هذه الرتب قادرة على الكتابة بعد استلام التكت.")], components: [] });
+    await interaction.update(ticketSettingsPanel(settings));
     return;
   }
   if (interaction.customId.startsWith("setting:role-role:")) {
@@ -664,7 +679,7 @@ export async function handleSettingsModal(interaction: ModalSubmitInteraction, s
     return;
   }
   await store.setGuild(settings);
-  await interaction.reply({ content: "تم حفظ الإعدادات.", components: [], embeds: [settingsEmbed(settings)] });
+  await interaction.reply(settingsDashboard(settings));
 }
 
 function commandSelector() {

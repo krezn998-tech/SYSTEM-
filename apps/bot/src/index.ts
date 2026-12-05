@@ -242,8 +242,16 @@ client.on("messageUpdate", (oldMessage, newMessage) => {
   void logGuildEvent(newMessage.guild, store, "تعديل رسالة", `الكاتب: ${newMessage.author?.tag ?? "غير معروف"}\nالقناة: ${newMessage.channel}\nقبل: ${oldMessage.content || "غير متاح"}\nبعد: ${newMessage.content || "غير متاح"}`).catch(console.error);
 });
 
+const activeInteractions = new Set<string>();
 client.on("interactionCreate", async (interaction: Interaction) => {
   if (!interaction.isChatInputCommand()) {
+    const customId = "customId" in interaction ? interaction.customId : interaction.id;
+    const interactionKey = `${interaction.user.id}:${customId}`;
+    if (activeInteractions.has(interactionKey)) {
+      if (interaction.isRepliable()) await interaction.reply({ content: "جارٍ معالجة الطلب السابق، انتظر لحظة.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    activeInteractions.add(interactionKey);
     try {
       if (interaction.isButton()) {
         if (interaction.customId.startsWith("ai-edit:")) {
@@ -327,6 +335,8 @@ client.on("interactionCreate", async (interaction: Interaction) => {
           console.error("Could not send interaction error response:", responseError);
         }
       }
+    } finally {
+      activeInteractions.delete(interactionKey);
     }
     return;
   }
