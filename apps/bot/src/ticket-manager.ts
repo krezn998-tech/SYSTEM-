@@ -67,9 +67,8 @@ export function ticketManagementPanel() {
     embeds: [systemEmbed("إدارة قوالب التكت", "أنشئ لوحة تكت جديدة أو عدّل لوحة موجودة. هذه القائمة مخصصة لمالك السيرفر والإدارة.")],
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId("ticket-template:admin:create").setLabel("إنشاء قالب").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId("ticket-template:admin:edit").setLabel("تعديل قالب").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId("ticket-template:admin:publish-delete").setLabel("نشر أو حذف قالب").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("ticket-template:admin:create").setLabel("إنشاء تكت").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("ticket-template:admin:edit").setLabel("تعديل تكت موجود").setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId("setting:home").setLabel("رجوع للإعدادات").setStyle(ButtonStyle.Secondary)
       )
     ]
@@ -215,20 +214,40 @@ export async function handleTicketTemplateSelect(interaction: StringSelectMenuIn
   if (interaction.customId === "ticket-template:choose-edit") {
     const template = findTemplate(settings.ticketTemplates, interaction.values[0]);
     await interaction.update({
-      content: `تعديل قالب **${template.name}** — اختر الخاصية:`,
+      embeds: [systemEmbed(
+        `إدارة التكت — ${template.name}`,
+        `الأقسام: ${template.catalog.map((item) => item.name).join("، ") || "لا توجد أقسام"}\nاختر الخاصية التي تريد تعديلها، ثم عدّل التفعيل أو الاسم أو الرتب أو النشر مباشرة.`
+      )],
       components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`ticket-template:edit-field:${template.id}`)
           .setPlaceholder("اختر ما تريد تعديله")
           .addOptions(
-            { label: "اسم التكت", value: "name" },
-            { label: "رتب المنشن", value: "roles" },
+            { label: "اسم التكت ونصه", value: "name" },
+            { label: "الأقسام ورتبها", value: "roles" },
             { label: "الكلام داخل التكت", value: "welcome" },
             { label: "الكلام خارج التكت", value: "panel" },
-            { label: "الكتالوج / تصنيف التكت", value: "catalog" },
-            { label: "قناة نشر لوحة التكت", value: "location" },
-            { label: "إنشاء الأزرار", value: "button" }
+            { label: "الكاتيجوري ومكان القنوات", value: "catalog" },
+            { label: "قناة نشر اللوحة", value: "location" },
+            { label: "زر واسم الزر والإيموجي", value: "button" },
+            { label: "استلام التكت ونقاطه وكلمته", value: "claim-config" },
+            { label: "رتب الاستلام", value: "claim-roles" },
+            { label: "رتب الكتابة بعد الاستلام", value: "after-claim" },
+            { label: "رتب المساعدة للإدارة والأونر", value: "help-roles" },
+            { label: "حذف هذا التكت والقالب", value: "delete" }
           )
+      )]
+    });
+    return;
+  }
+  if (interaction.customId.startsWith("ticket-template:edit-field:") && interaction.values[0] === "delete") {
+    const templateId = interaction.customId.slice("ticket-template:edit-field:".length);
+    const template = findTemplate(settings.ticketTemplates, templateId);
+    await interaction.update({
+      content: `تأكيد حذف التكت والقالب **${template.name}**؟ لن تظهر اللوحة بعد الحذف.`,
+      components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(`ticket-template:delete-confirm:${template.id}`).setLabel("حذف نهائي").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("setting:ticket-templates").setLabel("إلغاء والرجوع").setStyle(ButtonStyle.Secondary)
       )]
     });
     return;
@@ -324,16 +343,54 @@ export async function handleTicketTemplateSelect(interaction: StringSelectMenuIn
   const field = interaction.values[0];
   if (field === "roles") {
     await interaction.update({
-      content: "اختر قسم التكت لتحديد رتب المنشن:",
+      content: "اختر القسم الذي تريد تعديل رتب أعضائه:",
       components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`ticket-template:edit-section:${template.id}`)
           .setPlaceholder("اختر القسم")
-          .addOptions(
-            { label: "دعم فني", value: "support" },
-            { label: "شكوى", value: "complaint" },
-            { label: "شراء رتب", value: "purchase" }
-          )
+          .addOptions(template.catalog.slice(0, 25).map((item) => ({
+            label: item.name.slice(0, 100),
+            value: item.id,
+            description: item.staffRoleIds?.length ? `${item.staffRoleIds.length} رتبة محددة` : "لا توجد رتب محددة"
+          })))
+      )]
+    });
+    return;
+  }
+  if (field === "claim-config") {
+    const modal = new ModalBuilder()
+      .setCustomId("ticket-template:edit-claim-config")
+      .setTitle("إعدادات الاستلام والكتابة");
+    modal.addComponents(
+      textInput("keyword", "كلمة الاستلام", settings.ticketClaimKeyword, TextInputStyle.Short, 32),
+      textInput("points", "نقاط الاستلام", String(settings.ticketClaimPoints), TextInputStyle.Short, 3)
+    );
+    await interaction.showModal(modal);
+    return;
+  }
+  if (field === "claim-roles") {
+    await interaction.update({
+      content: "اختر رتب الأعضاء المسموح لهم باستلام التكت:",
+      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+        new RoleSelectMenuBuilder().setCustomId("ticket-template:edit-claim-roles").setMinValues(0).setMaxValues(25)
+      )]
+    });
+    return;
+  }
+  if (field === "after-claim") {
+    await interaction.update({
+      content: "اختر رتبًا إضافية يسمح لها بالكتابة بعد الاستلام:",
+      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+        new RoleSelectMenuBuilder().setCustomId("ticket-template:edit-after-claim-roles").setMinValues(0).setMaxValues(25)
+      )]
+    });
+    return;
+  }
+  if (field === "help-roles") {
+    await interaction.update({
+      content: "اختر رتب مساعدة الإدارة والأونر:",
+      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+        new RoleSelectMenuBuilder().setCustomId("ticket-template:edit-help-roles").setMinValues(0).setMaxValues(25)
       )]
     });
     return;
@@ -397,9 +454,28 @@ export async function handleTicketTemplateRoleSelect(interaction: RoleSelectMenu
     await interaction.reply({ content: "إدارة قوالب التكت متاحة للإدارة فقط.", flags: MessageFlags.Ephemeral });
     return;
   }
+  const settings = await store.getGuild(interaction.guild.id);
+  if (interaction.customId === "ticket-template:edit-claim-roles") {
+    settings.ticketClaimRoleIds = validateStaffRoleIds(interaction.values, interaction.guild.id);
+    await store.setGuild(settings);
+    await interaction.update({ content: "تم حفظ رتب الاستلام للتكتات.", components: [] });
+    return;
+  }
+  if (interaction.customId === "ticket-template:edit-after-claim-roles") {
+    settings.ticketAllowedAfterClaimRoleIds = validateStaffRoleIds(interaction.values, interaction.guild.id);
+    await store.setGuild(settings);
+    await interaction.update({ content: "تم حفظ رتب الكتابة بعد الاستلام.", components: [] });
+    return;
+  }
+  if (interaction.customId === "ticket-template:edit-help-roles") {
+    settings.ticketHelpRoleIds = validateStaffRoleIds(interaction.values, interaction.guild.id);
+    settings.ticketOwnerRoleIds = validateStaffRoleIds(interaction.values, interaction.guild.id);
+    await store.setGuild(settings);
+    await interaction.update({ content: "تم حفظ رتب مساعدة الإدارة والأونر.", components: [] });
+    return;
+  }
   if (interaction.customId.startsWith("ticket-template:edit-section-roles:")) {
     const [, , templateId, section] = interaction.customId.split(":");
-    const settings = await store.getGuild(interaction.guild.id);
     const template = findTemplate(settings.ticketTemplates, templateId);
     const roleIds = validateStaffRoleIds(interaction.values, interaction.guild.id);
     const item = template.catalog.find((entry) => entry.id === section);
@@ -456,7 +532,6 @@ export async function handleTicketTemplateRoleSelect(interaction: RoleSelectMenu
     return;
   }
   if (!interaction.customId.startsWith("ticket-template:edit-roles:")) return;
-  const settings = await store.getGuild(interaction.guild.id);
   const template = findTemplate(settings.ticketTemplates, interaction.customId.slice("ticket-template:edit-roles:".length));
   template.staffRoleIds = validateStaffRoleIds(interaction.values, interaction.guild.id);
   const refreshNote = await saveTemplate(settings, template, store, client);
@@ -609,6 +684,17 @@ export async function handleTicketTemplateModal(interaction: ModalSubmitInteract
     return;
   }
   const parts = interaction.customId.split(":");
+  if (interaction.customId === "ticket-template:edit-claim-config") {
+    const settings = await store.getGuild(interaction.guild.id);
+    const keyword = requiredText(interaction.fields.getTextInputValue("keyword"), 32, "كلمة الاستلام");
+    const points = Number(interaction.fields.getTextInputValue("points"));
+    if (!Number.isInteger(points) || points < 0 || points > 100) throw new Error("نقاط الاستلام يجب أن تكون من 0 إلى 100.");
+    settings.ticketClaimKeyword = keyword;
+    settings.ticketClaimPoints = points;
+    await store.setGuild(settings);
+    await interaction.reply({ content: `تم حفظ استلام التكت: كلمة **${keyword}** ونقاط **${points}**.`, flags: MessageFlags.Ephemeral });
+    return;
+  }
   if (parts[1] === "edit-section-modal") {
     const [, , templateId, section, field] = parts;
     const settings = await store.getGuild(interaction.guild.id);
