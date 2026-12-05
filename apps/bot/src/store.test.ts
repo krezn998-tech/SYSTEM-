@@ -19,10 +19,10 @@ describe("Store", () => {
   it("persists settings in the development store", async () => {
     const store = new Store();
     const settings = await store.getGuild("guild");
-    settings.modules.games = false;
+    settings.modules.tickets = false;
     await store.setGuild(settings);
 
-    expect((await store.getGuild("guild")).modules.games).toBe(false);
+    expect((await store.getGuild("guild")).modules.tickets).toBe(false);
   });
 
   it("persists ticket templates across local store restarts", async () => {
@@ -81,21 +81,21 @@ describe("Store", () => {
     const store = new Store();
     const current = await store.getGuild("guild");
     const proposed = structuredClone(current);
-    proposed.modules.games = false;
+    proposed.modules.tickets = false;
     await store.createPendingEdit({
       id: "proposal",
       guildId: "guild",
       ownerId: "owner",
-      request: "disable games",
+      request: "disable tickets",
       proposedSettings: proposed,
       createdAt: new Date().toISOString(),
       status: "pending"
     });
 
-    expect((await store.getGuild("guild")).modules.games).toBe(true);
+    expect((await store.getGuild("guild")).modules.tickets).toBe(true);
     await expect(store.decidePendingEdit("proposal", "other-user", true)).rejects.toThrow("انتهت صلاحية");
     await store.decidePendingEdit("proposal", "owner", true);
-    expect((await store.getGuild("guild")).modules.games).toBe(false);
+    expect((await store.getGuild("guild")).modules.tickets).toBe(false);
   });
 
   it("rejects a pending edit whose settings belong to another server", async () => {

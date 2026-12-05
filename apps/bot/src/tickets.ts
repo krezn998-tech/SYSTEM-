@@ -421,7 +421,7 @@ export async function handleTicketButton(interaction: ButtonInteraction, store: 
   await interaction.reply({ content: "تم إغلاق التكت وحفظ نسخة المحادثة.", flags: MessageFlags.Ephemeral });
 }
 
-async function closeTicketChannel(
+export async function closeTicketChannel(
   guild: Guild,
   channel: TextChannel,
   closedBy: string,

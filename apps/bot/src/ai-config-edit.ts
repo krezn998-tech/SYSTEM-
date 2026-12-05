@@ -18,7 +18,7 @@ const editableKeys = new Set([
   "embeds"
 ]);
 
-export async function makeSettingsEdit(current: GuildSettings, request: string) {
+export async function makeSettingsEdit(current: GuildSettings, request: string, imageUrl?: string, mimeType?: string) {
   const { aiChangelog: priorHistory, ...currentSettings } = current;
   const prompt = [
     `Convert the request into a JSON patch for this Discord server's settings only (guild ID: ${current.guildId}).`,
@@ -30,7 +30,7 @@ export async function makeSettingsEdit(current: GuildSettings, request: string) 
     `Current settings: ${JSON.stringify(currentSettings)}`,
     `Owner request: ${request}`
   ].join("\n");
-  const response = await askGemini(prompt);
+  const response = await askGemini(prompt, imageUrl, mimeType);
   const parsed = JSON.parse(response.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as unknown;
   const patch = validateSettingsPatch(parsed, current);
   if (Object.keys(patch).length === 0) throw new Error("لم ينتج الذكاء الاصطناعي أي إعدادات للتغيير.");
@@ -86,7 +86,7 @@ export function validateSettingsPatch(value: unknown, current?: GuildSettings): 
   if (Object.keys(patch).some((key) => !editableKeys.has(key))) throw new Error("طلب الذكاء الاصطناعي يتضمن إعدادًا غير مسموح.");
 
   if (patch.modules !== undefined) {
-    const validKeys = ["moderation", "tickets", "levels", "games", "ai"];
+    const validKeys = ["moderation", "tickets", "levels", "ai"];
     if (!isRecord(patch.modules) || !Object.entries(patch.modules).every(([key, enabled]) => validKeys.includes(key) && typeof enabled === "boolean")) {
       throw new Error("إعدادات الأنظمة الناتجة غير صالحة.");
     }

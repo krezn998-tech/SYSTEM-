@@ -34,6 +34,8 @@ const editableCommands = [
   ["kick", "طرد"],
   ["timeout", "تايم أوت"],
   ["untimeout", "فك التايم أوت"],
+  ["close-ticket", "إغلاق التكت"],
+  ["delete-ticket", "حذف التكت"],
   ["warn", "تحذير"],
   ["warnings", "عرض التحذيرات"],
   ["clear", "مسح الرسائل"],
@@ -42,17 +44,12 @@ const editableCommands = [
   ["hide", "إخفاء القناة"],
   ["unhide", "إظهار القناة"],
   ["points", "عرض النقاط"],
+  ["points-add", "إضافة نقاط"],
+  ["points-remove", "خصم نقاط"],
+  ["points-reset", "تصفير نقاط"],
   ["my-points", "عرض نقاطي"],
   ["nickname", "تغيير اللقب"],
   ["role", "إضافة أو إزالة رتبة"],
-  ["play", "الألعاب"],
-  ["stop-game", "إيقاف اللعبة"],
-  ["mafia", "المافيا"],
-  ["roulette", "الروليت"],
-  ["guess", "خمن"],
-  ["trivia", "معلومات عامة"],
-  ["tictactoe", "إكس أو"],
-  ["rps", "حجر ورقة مقص"],
   ["setting", "لوحة الإعدادات"]
 ];
 
@@ -69,7 +66,7 @@ export function settingsDashboard(settings: GuildSettings) {
             { label: "البادئة", value: "prefix" },
             { label: "الأنظمة", value: "modules" },
             { label: "التكتات", value: "tickets" },
-            { label: "النقاط", value: "points" },
+            { label: "النقاط والألعاب", value: "points" },
             { label: "الرسائل والإيمبد", value: "messages" },
             { label: "قنوات النظام", value: "channels" },
             { label: "الذكاء الاصطناعي", value: "ai" }
@@ -575,6 +572,26 @@ export async function handleSettingsUserSelect(interaction: UserSelectMenuIntera
 }
 
 export async function handleSettingsModal(interaction: ModalSubmitInteraction, store: Store, isBotOwner: (userId: string) => boolean = () => false) {
+  if (interaction.customId.startsWith("ai-edit:edit-modal:")) {
+    if (!interaction.guild || !isBotOwner(interaction.user.id)) {
+      await interaction.reply({ content: "تعديل مسودة الذكاء الاصطناعي مخصص لمالك البوت فقط.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const proposalId = interaction.customId.slice("ai-edit:edit-modal:".length);
+    const request = interaction.fields.getTextInputValue("request").trim();
+    if (!request) throw new Error("اكتب التعديل المطلوب للتجربة.");
+    const settings = await store.getGuild(interaction.guild.id);
+    const edit = await store.getLatestPendingEdit(interaction.user.id, interaction.guild.id);
+    if (!edit || edit.id !== proposalId) throw new Error("انتهت صلاحية التجربة أو تم مراجعتها بالفعل.");
+    await store.decidePendingEdit(edit.id, interaction.user.id, false);
+    await interaction.deferReply();
+    const revisedRequest = `${edit.request}\nتعديل إضافي: ${request}`;
+    const proposed = await makeSettingsEdit(settings, revisedRequest);
+    const revised = createPendingEdit(randomUUID(), interaction.guild.id, interaction.user.id, revisedRequest, proposed);
+    await store.createPendingEdit(revised);
+    await interaction.editReply({ content: proposalMessage(revisedRequest, settings, proposed), components: [proposalButtons(revised.id)] });
+    return;
+  }
   if (!interaction.guild || !interaction.customId.startsWith("setting:")) return;
   const settings = await store.getGuild(interaction.guild.id);
   if (interaction.customId === "setting:ai-edit") {
@@ -684,7 +701,6 @@ function moduleControls(settings: GuildSettings) {
     moderation: "الإدارة",
     tickets: "التكتات",
     levels: "المستويات",
-    games: "الألعاب",
     ai: "الذكاء الاصطناعي"
   };
   const buttons = Object.entries(settings.modules).map(([key, enabled]) =>
@@ -706,7 +722,6 @@ function settingsEmbed(settings: GuildSettings) {
     moderation: "الإدارة",
     tickets: "التكتات",
     levels: "المستويات",
-    games: "الألعاب",
     ai: "الذكاء الاصطناعي"
   };
   const modules = Object.entries(settings.modules).map(([key, enabled]) => `${moduleLabels[key] ?? key}: ${enabled ? "مفعّل" : "متوقف"}`).join(" · ");

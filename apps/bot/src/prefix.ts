@@ -11,7 +11,7 @@ import { allowed, canModerateMember } from "./permissions.js";
 import { systemEmbed, usageEmbed } from "./embed.js";
 import { logGuildEvent } from "./logging.js";
 import type { Store } from "./store.js";
-import { startSelectedGame, stopActiveGame } from "./games.js";
+import { closeTicketChannel } from "./tickets.js";
 
 export async function handlePrefixMessage(client: Client, store: Store, message: Message) {
   if (!message.guild || message.author.bot) return;
@@ -23,25 +23,17 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
   if (!input) return;
   const normalized = input.toLocaleLowerCase();
   const builtInAliases: Record<string, string> = {
-    "مافيا": "mafia",
-    "روليت": "roulette",
-    "لعب": "play",
-    "خمن": "guess",
-    "تخمين": "guess",
-    "معلومات": "trivia",
-    "اكس": "tictactoe",
-    "xo": "tictactoe",
-    "ttt": "tictactoe",
-    "حجر": "rps",
-    "rps": "rps",
-    "ايقاف": "stop-game",
-    "إيقاف": "stop-game",
-    "stopgame": "stop-game",
     "اخفاء": "hide",
     "إخفاء": "hide",
     "اظهار": "unhide",
     "إظهار": "unhide",
     "نقاط": "points",
+    "نقاط-اضافة": "points-add",
+    "نقاط-خصم": "points-remove",
+    "تصفير-نقاط": "points-reset",
+    "اغلاق-تكت": "close-ticket",
+    "إغلاق-تكت": "close-ticket",
+    "حذف-تكت": "delete-ticket",
     "نقاطي": "my-points",
     "تايم-اوت": "timeout",
     "تايم_اوت": "timeout",
@@ -57,6 +49,8 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     ban: "moderation",
     kick: "moderation",
     mute: "moderation",
+    "close-ticket": "tickets",
+    "delete-ticket": "tickets",
     unmute: "moderation",
     timeout: "moderation",
     untimeout: "moderation",
@@ -66,15 +60,10 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     unlock: "moderation",
     nickname: "moderation",
     role: "moderation",
-    play: "games",
-    لعب: "games",
-    mafia: "games",
-    roulette: "games",
-    guess: "games",
-    trivia: "games",
-    tictactoe: "games",
-    rps: "games",
-    "stop-game": "games",
+    points: "moderation",
+    "points-add": "moderation",
+    "points-remove": "moderation",
+    "points-reset": "moderation",
     clear: "moderation",
     hide: "moderation",
     unhide: "moderation",
@@ -91,7 +80,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     return;
   }
   const commandPoints = settings.commandPoints[command] ?? settings.commandUsagePoints;
-  if (command !== "my-points" && commandPoints > 0) {
+  if (!["my-points", "points", "points-add", "points-remove", "points-reset"].includes(command) && commandPoints > 0) {
     await store.addPoints(message.guild.id, message.author.id, commandPoints);
   }
   const canActOnTarget = (target: GuildMember) =>
@@ -108,7 +97,6 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
           "`/setting` ← التكتات لإدارة القوالب",
           "`/points` لعرض نقاط السيرفر",
           "`/hide` و`/unhide` لإخفاء القناة أو إظهارها",
-          "`/play` للألعاب، أو `+مافيا` و`+روليت` و`+خمن` و`+معلومات` و`+اكس` و`+حجر`",
           `الاختصارات: ${Object.entries(settings.aliases).flatMap(([name, aliases]) => aliases.map((alias) => `\`${prefix}${alias}\` → \`${name}\``)).join("، ") || "لا توجد"}`
         ].join("\n"))]
       });
@@ -125,6 +113,51 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     case "my-points": {
       const points = await store.getPoints(message.guild.id, message.author.id);
       await message.reply({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)] });
+      return;
+    }
+    case "close-ticket": {
+      if (message.channel.type !== ChannelType.GuildText || !message.channel.topic?.includes("ticket-owner:")) {
+        await message.reply("استخدم الأمر داخل قناة تكت مفتوح.");
+        return;
+      }
+      await closeTicketChannel(message.guild, message.channel, message.author.id, store, client);
+      await message.reply({ embeds: [systemEmbed("تم إغلاق التكت", "حُفظت نسخة المحادثة وأصبحت قناة التكت مغلقة.", 0x57f287)] });
+      return;
+    }
+    case "delete-ticket": {
+      if (message.channel.type !== ChannelType.GuildText || !message.channel.topic?.includes("ticket-owner:")) {
+        await message.reply("استخدم الأمر داخل قناة تكت.");
+        return;
+      }
+      await message.channel.delete("حذف التكت بأمر الاختصار");
+      return;
+    }
+    case "points-add":
+    case "points-remove":
+    case "points-reset": {
+      const target = mentioned;
+      if (!target) {
+        await message.reply({ embeds: [usageEmbed(`${prefix}${command}`, `${prefix}${command} @member 10`)] });
+        return;
+      }
+      if (!canActOnTarget(target)) {
+        await message.reply("لا يمكنك تعديل نقاط عضو رتبته مساوية أو أعلى من رتبتك.");
+        return;
+      }
+      const current = await store.getPoints(message.guild.id, target.id);
+      if (command === "points-reset") {
+        await store.setPoints(message.guild.id, target.id, 0);
+        await message.reply({ embeds: [systemEmbed("تم تصفير النقاط", `<@${target.id}>`)] });
+        return;
+      }
+      const amount = Number(command === "points-add" ? args[1] : args[1]);
+      if (!Number.isInteger(amount) || amount < 1) {
+        await message.reply({ embeds: [usageEmbed(`${prefix}${command}`, `${prefix}${command} @member 10`)] });
+        return;
+      }
+      const next = command === "points-add" ? current + amount : Math.max(0, current - amount);
+      await store.setPoints(message.guild.id, target.id, next);
+      await message.reply({ embeds: [systemEmbed(command === "points-add" ? "تمت إضافة النقاط" : "تم خصم النقاط", `<@${target.id}> · **${next}** نقطة`)] });
       return;
     }
     case "clear":
@@ -266,45 +299,6 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       await logGuildEvent(message.guild, store, "حظر عضو", `العضو: <@${mentioned.id}>\nالمنفذ: ${message.author}\nالسبب: ${args.slice(1).join(" ") || "بدون سبب"}`, 0xed4245);
       await message.reply({ embeds: [systemEmbed("تم حظر العضو", `<@${mentioned.id}>`)] });
       return;
-    case "play":
-    case "لعب":
-      await message.reply({
-        embeds: [systemEmbed("الألعاب التفاعلية", "اختر لعبة للبدء.")],
-        components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-          new StringSelectMenuBuilder().setCustomId("play:select").setPlaceholder("اختر لعبة").addOptions(
-            { label: "المافيا", value: "mafia", description: "لعبة أدوار وتصويت جماعي" },
-            { label: "الروليت", value: "roulette", description: "جولات إقصاء تفاعلية" },
-            { label: "خمن الرقم", value: "guess", description: "تحدي تخمين رقم من 1 إلى 10" },
-            { label: "معلومات عامة", value: "trivia", description: "أسئلة معرفية سريعة" },
-            { label: "إكس-أو", value: "tictactoe", description: "تحدي لاعب ضد لاعب" },
-            { label: "حجر ورقة مقص", value: "rps", description: "العب ضد البوت" }
-          )
-        )]
-      });
-      return;
-    case "mafia":
-    case "roulette":
-    case "guess":
-    case "trivia":
-    case "tictactoe":
-    case "rps":
-      if (message.channel.type !== ChannelType.GuildText) {
-        await message.reply("ابدأ اللعبة داخل قناة نصية.");
-        return;
-      }
-      await startSelectedGame(message.channel, message.author, command);
-      return;
-    case "stop-game": {
-      if (message.channel.type !== ChannelType.GuildText) {
-        await message.reply("استخدم الأمر داخل قناة نصية.");
-        return;
-      }
-      const canManage = member.permissions.has(PermissionFlagsBits.ManageMessages)
-        || member.permissions.has(PermissionFlagsBits.ManageGuild)
-        || member.permissions.has(PermissionFlagsBits.Administrator);
-      await stopActiveGame(message.channel, message.author.id, canManage);
-      return;
-    }
     default:
       await message.reply({ embeds: [usageEmbed("الأمر غير معروف", `${prefix}help`)] });
   }

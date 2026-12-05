@@ -254,6 +254,30 @@ export class Store {
     return total;
   }
 
+  async setPoints(guildId: string, userId: string, points: number) {
+    if (!Number.isInteger(points) || points < 0) throw new Error("Points must be a non-negative integer.");
+    if (this.points) {
+      await this.points.updateOne(
+        { guildId, userId },
+        { $set: { guildId, userId, points } },
+        { upsert: true }
+      );
+      return points;
+    }
+    const key = `${guildId}:${userId}`;
+    const previous = this.memoryPoints.get(key) ?? 0;
+    if (points === 0) this.memoryPoints.delete(key);
+    else this.memoryPoints.set(key, points);
+    try {
+      await this.persistFallbackPoints();
+    } catch (error) {
+      if (previous === 0) this.memoryPoints.delete(key);
+      else this.memoryPoints.set(key, previous);
+      throw error;
+    }
+    return points;
+  }
+
   async getPoints(guildId: string, userId: string) {
     if (this.points) {
       const record = await this.points.findOne({ guildId, userId });
@@ -508,7 +532,7 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 function defaultSettings(guildId: string): GuildSettings {
   return {
     guildId,
-    modules: { moderation: true, tickets: true, levels: true, games: true, ai: true },
+    modules: { moderation: true, tickets: true, levels: true, ai: true },
     prefixes: ["+"],
     commandRoles: {},
     aliases: {},

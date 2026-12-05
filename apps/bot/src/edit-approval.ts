@@ -6,11 +6,14 @@ import {
 } from "discord.js";
 import type { GuildSettings, PendingEdit, Store } from "./store.js";
 import { refreshTicketTemplatePanels } from "./tickets.js";
+import { randomUUID } from "node:crypto";
+import { makeSettingsEdit } from "./ai-config-edit.js";
 
 export function proposalButtons(id: string) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`ai-edit:approve:${id}`).setLabel("+ موافق").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`ai-edit:reject:${id}`).setLabel("+ غير موافق").setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId(`ai-edit:approve:${id}`).setLabel("موافق").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`ai-edit:edit:${id}`).setLabel("تعديل التجربة").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`ai-edit:reject:${id}`).setLabel("إلغاء").setStyle(ButtonStyle.Danger)
   );
 }
 
@@ -101,7 +104,6 @@ function describeValue(field: keyof GuildSettings, value: GuildSettings[keyof Gu
     moderation: "الإدارة",
     tickets: "التكتات",
     levels: "المستويات",
-    games: "الألعاب",
     ai: "الذكاء الاصطناعي"
   };
   if (field === "modules") {
@@ -146,19 +148,34 @@ export function appliedEditReport(request: string, before: GuildSettings, after:
 export async function processEditDecision(store: Store, ownerIds: ReadonlySet<string>, message: Message) {
   const decision = message.content.trim();
   const ownerId = message.author.id;
-  if (!ownerIds.has(ownerId) || !["+ موافق", "+ غير موافق", "+ غبر موافق"].includes(decision)) return false;
-  const approve = decision === "+ موافق";
+  if (!ownerIds.has(ownerId)) return false;
+  const approved = decision === "+ موافق";
+  const cancelled = ["+ كنسل", "+ إلغاء", "+ غير موافق", "+ غبر موافق"].includes(decision);
+  const editMatch = decision.match(/^\+(?: تعديل|عدل)(?:\s*[:：]?)(?:\s*)(.+)$/u);
+  if (!approved && !cancelled && !editMatch) return false;
   const edit = await store.getLatestPendingEdit(ownerId, message.guild?.id);
   if (!edit) {
     await message.reply("لا توجد مسودة بانتظار المراجعة.");
     return true;
   }
-  const before = await store.getGuild(message.guild?.id ?? edit.guildId);
-  const decided = await store.decidePendingEdit(edit.id, ownerId, approve);
-  const refreshFailures = approve
+  const guildId = message.guild?.id ?? edit.guildId;
+  const before = await store.getGuild(guildId);
+
+  if (editMatch) {
+    await store.decidePendingEdit(edit.id, ownerId, false);
+    const revisedRequest = `${edit.request}\nتعديل إضافي: ${editMatch[1].trim()}`;
+    const revised = await makeSettingsEdit(before, revisedRequest);
+    const revisedEdit = createPendingEdit(randomUUID(), guildId, ownerId, revisedRequest, revised);
+    await store.createPendingEdit(revisedEdit);
+    await message.reply({ content: proposalMessage(revisedRequest, before, revised), components: [proposalButtons(revisedEdit.id)] });
+    return true;
+  }
+
+  const decided = await store.decidePendingEdit(edit.id, ownerId, approved);
+  const refreshFailures = approved
     ? await refreshTicketTemplatePanels(message.client, decided.proposedSettings.ticketTemplates)
     : [];
-  await message.reply(approve
+  await message.reply(approved
     ? appliedEditReport(decided.request, before, decided.proposedSettings, refreshFailures)
     : "تم رفض المسودة ولم تتغير الإعدادات.");
   return true;

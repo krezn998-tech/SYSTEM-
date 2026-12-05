@@ -12,6 +12,9 @@ import {
   PermissionFlagsBits,
   MessageFlags,
   ActionRowBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   StringSelectMenuBuilder,
   type GuildMember,
   type Interaction
@@ -21,7 +24,7 @@ import express from "express";
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { Store } from "./store.js";
-import { systemEmbed, usageEmbed } from "./embed.js";
+import { successEmbed, systemEmbed, usageEmbed } from "./embed.js";
 import { allowed, canModerateMember } from "./permissions.js";
 import { applyMessageXp, awardXp } from "./leveling.js";
 import {
@@ -42,7 +45,6 @@ import {
 import { makeSettingsEdit, rollbackSettings } from "./ai-config-edit.js";
 import { appliedEditReport, createPendingEdit, processEditDecision, proposalButtons, proposalMessage } from "./edit-approval.js";
 import { logGuildEvent } from "./logging.js";
-import { handleGameButton, handleGameSelect, startSelectedGame, stopActiveGame } from "./games.js";
 import { handlePrefixMessage } from "./prefix.js";
 import {
   handleSettingsButton,
@@ -103,10 +105,19 @@ async function discoverBotOwners() {
 
 const commands = [
   new SlashCommandBuilder().setName("ping").setDescription("Check bot latency"),
+  new SlashCommandBuilder().setName("ai-edit").setDescription("اقترح تعديلًا تجريبيًا للعدّادات والإعدادات")
+    .addStringOption((option) => option.setName("request").setDescription("التعديل المطلوب بالعربية").setRequired(true).setMaxLength(4000))
+    .addAttachmentOption((option) => option.setName("image").setDescription("صورة تصميم أو فكرة تود تطبيقها").setRequired(false)),
   new SlashCommandBuilder().setName("setting").setDescription("Open the interactive server settings dashboard"),
-  new SlashCommandBuilder().setName("play").setDescription("Choose a game to play"),
-  new SlashCommandBuilder().setName("stop-game").setDescription("Stop the active game in this channel"),
   new SlashCommandBuilder().setName("points").setDescription("Show the server points leaderboard"),
+  new SlashCommandBuilder().setName("points-add").setDescription("إضافة نقاط لعضو")
+    .addUserOption((option) => option.setName("member").setDescription("العضو").setRequired(true))
+    .addIntegerOption((option) => option.setName("amount").setDescription("عدد النقاط").setRequired(true).setMinValue(1)),
+  new SlashCommandBuilder().setName("points-remove").setDescription("خصم نقاط من عضو")
+    .addUserOption((option) => option.setName("member").setDescription("العضو").setRequired(true))
+    .addIntegerOption((option) => option.setName("amount").setDescription("عدد النقاط").setRequired(true).setMinValue(1)),
+  new SlashCommandBuilder().setName("points-reset").setDescription("تصفير نقاط عضو")
+    .addUserOption((option) => option.setName("member").setDescription("العضو").setRequired(true)),
   new SlashCommandBuilder().setName("my-points").setDescription("Show your points in this channel"),
   new SlashCommandBuilder().setName("hide").setDescription("Hide this channel from @everyone"),
   new SlashCommandBuilder().setName("unhide").setDescription("Show this channel to @everyone"),
@@ -236,8 +247,25 @@ client.on("interactionCreate", async (interaction: Interaction) => {
             return;
           }
           const [, action, proposalId] = interaction.customId.split(":");
-          if (!["approve", "reject"].includes(action)) {
+          if (!["approve", "reject", "edit"].includes(action)) {
             await interaction.reply({ content: "زر غير صالح.", flags: MessageFlags.Ephemeral });
+            return;
+          }
+          if (action === "edit") {
+            const modal = new ModalBuilder()
+              .setCustomId(`ai-edit:edit-modal:${proposalId}`)
+              .setTitle("تعديل التجربة")
+              .addComponents(
+                new ActionRowBuilder<TextInputBuilder>().addComponents(
+                  new TextInputBuilder()
+                    .setCustomId("request")
+                    .setLabel("اكتب التعديل المطلوب")
+                    .setStyle(TextInputStyle.Paragraph)
+                    .setRequired(true)
+                    .setMaxLength(4000)
+                )
+              );
+            await interaction.showModal(modal);
             return;
           }
           if (!interaction.guild) {
@@ -259,16 +287,9 @@ client.on("interactionCreate", async (interaction: Interaction) => {
           await handleSettingsButton(interaction, store, isBotOwner);
         } else if (interaction.customId.startsWith("ticket:")) {
           await handleTicketButton(interaction, store);
-        } else if (interaction.customId.startsWith("roulette:") || interaction.customId.startsWith("mafia:") || interaction.customId.startsWith("mini:")) {
-          await handleGameButton(interaction);
         }
       } else if (interaction.isStringSelectMenu()) {
-        if (interaction.customId === "play:select") {
-          if (!interaction.guild || interaction.channel?.type !== ChannelType.GuildText) throw new Error("ابدأ اللعبة داخل قناة نصية في السيرفر.");
-          const game = interaction.values[0];
-          await interaction.update({ content: `تم اختيار اللعبة: ${game}.`, embeds: [], components: [] });
-          await startSelectedGame(interaction.channel, interaction.user, game);
-        } else if (interaction.customId.startsWith("ticket-template:button-style:")) {
+        if (interaction.customId.startsWith("ticket-template:button-style:")) {
           await handleTicketTemplateStyleSelect(interaction, store, client);
         } else if (interaction.customId.startsWith("ticket-template:")) {
           await handleTicketTemplateSelect(interaction, store, client);
@@ -276,8 +297,6 @@ client.on("interactionCreate", async (interaction: Interaction) => {
           await handleTicketSelect(interaction, store);
         } else if (interaction.customId.startsWith("setting:")) {
           await handleSettingsSelect(interaction, store, isBotOwner);
-        } else if (interaction.customId.startsWith("mafia:") || interaction.customId.startsWith("mini:")) {
-          await handleGameSelect(interaction);
         }
       } else if (interaction.isRoleSelectMenu()) {
         if (interaction.customId.startsWith("ticket-template:")) await handleTicketTemplateRoleSelect(interaction, store, client);
@@ -325,8 +344,10 @@ client.on("interactionCreate", async (interaction: Interaction) => {
     unlock: "moderation",
     nickname: "moderation",
     role: "moderation",
-    play: "games",
-    "stop-game": "games"
+    points: "moderation",
+    "points-add": "moderation",
+    "points-remove": "moderation",
+    "points-reset": "moderation",
   };
   const module = commandModules[interaction.commandName];
   if (module && !settings.modules[module]) {
@@ -353,10 +374,47 @@ client.on("interactionCreate", async (interaction: Interaction) => {
       case "setting":
         await interaction.reply(settingsDashboard(settings));
         break;
+      case "ai-edit": {
+        if (!isBotOwner(interaction.user.id)) {
+          await interaction.reply({ content: "تعديل الذكاء الاصطناعي متاح لمالك البوت فقط.", flags: MessageFlags.Ephemeral });
+          break;
+        }
+        const request = interaction.options.getString("request", true).trim();
+        const image = interaction.options.getAttachment("image");
+        await interaction.deferReply();
+        await interaction.editReply({ content: `تم استلام طلبك${image ? " والصورة المرفقة" : ""}. جارٍ إعداد مسودة تجريبية...` });
+        try {
+          const proposed = await makeSettingsEdit(settings, request, image?.url, image?.contentType ?? undefined);
+          const pending = createPendingEdit(randomUUID(), interaction.guild.id, interaction.user.id, request, proposed);
+          await store.createPendingEdit(pending);
+          await interaction.editReply({ content: proposalMessage(request, settings, proposed), components: [proposalButtons(pending.id)] });
+        } catch (error) {
+          const description = error instanceof Error ? error.message : "تعذر إنشاء المسودة التجريبية.";
+          await interaction.editReply({ content: `تعذر إنشاء المسودة: ${description}`, components: [] });
+        }
+        break;
+      }
       case "points": {
         const leaderboard = await store.getPointLeaderboard(interaction.guild.id, 10);
         const lines = leaderboard.map((record, index) => `**${index + 1}.** <@${record.userId}> — **${record.points}** نقطة`);
         await interaction.reply({ embeds: [systemEmbed("لوحة نقاط السيرفر", lines.join("\n") || "لا توجد نقاط مسجلة بعد.")] });
+        break;
+      }
+      case "points-add":
+      case "points-remove":
+      case "points-reset": {
+        const target = await interaction.guild.members.fetch(interaction.options.getUser("member", true).id);
+        if (!canModerateMember(member, target, interaction.guild.members.me)) throw new Error("لا يمكنك تعديل نقاط عضو رتبته مساوية أو أعلى من رتبتك.");
+        const current = await store.getPoints(interaction.guild.id, target.id);
+        if (interaction.commandName === "points-reset") {
+          await store.setPoints(interaction.guild.id, target.id, 0);
+          await interaction.reply({ embeds: [successEmbed("تم تصفير النقاط", `<@${target.id}>`)] });
+          break;
+        }
+        const amount = interaction.options.getInteger("amount", true);
+        const next = interaction.commandName === "points-add" ? current + amount : Math.max(0, current - amount);
+        await store.setPoints(interaction.guild.id, target.id, next);
+        await interaction.reply({ embeds: [successEmbed(interaction.commandName === "points-add" ? "تمت إضافة النقاط" : "تم خصم النقاط", `<@${target.id}> · **${next}** نقطة`)] });
         break;
       }
       case "my-points": {
@@ -373,15 +431,6 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         await interaction.channel.permissionOverwrites.edit(interaction.guild.id, { ViewChannel: hidden ? false : null });
         await logGuildEvent(interaction.guild, store, hidden ? "إخفاء قناة" : "إظهار قناة", `القناة: ${interaction.channel}\nالمنفذ: ${interaction.user}`);
         await interaction.reply({ embeds: [systemEmbed(hidden ? "تم إخفاء القناة" : "تم إظهار القناة", `${interaction.channel}`)] });
-        break;
-      }
-      case "stop-game": {
-        if (interaction.channel?.type !== ChannelType.GuildText) throw new Error("استخدم الأمر داخل قناة نصية.");
-        const canManage = member.permissions.has(PermissionFlagsBits.ManageMessages)
-          || member.permissions.has(PermissionFlagsBits.ManageGuild)
-          || member.permissions.has(PermissionFlagsBits.Administrator);
-        await stopActiveGame(interaction.channel, interaction.user.id, canManage);
-        await interaction.reply({ embeds: [systemEmbed("تم إيقاف اللعبة", "أُغلقت اللعبة النشطة في هذه القناة.")] });
         break;
       }
       case "mute":
@@ -463,28 +512,6 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         await interaction.reply({ embeds: [systemEmbed("تم تغيير اللقب", `<@${target.id}> → **${name}**`)] });
         break;
       }
-      case "play": {
-        const options = [
-          { label: "المافيا", value: "mafia", description: "لعبة أدوار وتصويت جماعي" },
-          { label: "الروليت", value: "roulette", description: "جولات إقصاء تفاعلية" },
-          { label: "خمن الرقم", value: "guess", description: "تحدي تخمين رقم من 1 إلى 10" },
-          { label: "معلومات عامة", value: "trivia", description: "أسئلة معرفية سريعة" },
-          { label: "إكس-أو", value: "tictactoe", description: "تحدي لاعب ضد لاعب" },
-          { label: "حجر ورقة مقص", value: "rps", description: "العب ضد البوت" }
-        ];
-        const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-          new StringSelectMenuBuilder()
-            .setCustomId("play:select")
-            .setPlaceholder("اختر لعبة")
-            .addOptions(options)
-        );
-        await interaction.reply({
-          content: "اختر اللعبة التي تريد بدءها:",
-          embeds: [systemEmbed("الألعاب التفاعلية", "المافيا والروليت — اختر لعبة للبدء.")],
-          components: [row]
-        });
-        break;
-      }
       default:
         await interaction.reply({ embeds: [usageEmbed(`/${interaction.commandName}`, `/${interaction.commandName}`)] });
     }
@@ -538,7 +565,7 @@ app.put("/api/guilds/:guildId", async (req, res) => {
   }
   const settings = await store.getGuild(req.params.guildId);
   if (req.body.modules !== undefined) {
-    const moduleKeys = ["moderation", "tickets", "levels", "games", "ai"];
+    const moduleKeys = ["moderation", "tickets", "levels", "ai"];
     if (
       typeof req.body.modules !== "object" ||
       Array.isArray(req.body.modules) ||

@@ -11,6 +11,8 @@ export function allowed(member: GuildMember, settings: GuildSettings, command: s
     ban: PermissionFlagsBits.BanMembers,
     kick: PermissionFlagsBits.KickMembers,
     mute: PermissionFlagsBits.ModerateMembers,
+    "close-ticket": PermissionFlagsBits.ManageChannels,
+    "delete-ticket": PermissionFlagsBits.ManageChannels,
     unmute: PermissionFlagsBits.ModerateMembers,
     timeout: PermissionFlagsBits.ModerateMembers,
     untimeout: PermissionFlagsBits.ModerateMembers,
@@ -24,6 +26,9 @@ export function allowed(member: GuildMember, settings: GuildSettings, command: s
     hide: PermissionFlagsBits.ManageChannels,
     unhide: PermissionFlagsBits.ManageChannels,
     points: PermissionFlagsBits.ManageGuild,
+    "points-add": PermissionFlagsBits.ManageGuild,
+    "points-remove": PermissionFlagsBits.ManageGuild,
+    "points-reset": PermissionFlagsBits.ManageGuild,
     nickname: PermissionFlagsBits.ManageNicknames,
     role: PermissionFlagsBits.ManageRoles,
     settings: PermissionFlagsBits.ManageGuild
