@@ -407,7 +407,12 @@ export async function handleTicketTemplateRoleSelect(interaction: RoleSelectMenu
     else template.catalog.push({ id: section, name: section, staffRoleIds: roleIds });
     template.staffRoleIds = [...new Set(template.catalog.flatMap((entry) => entry.staffRoleIds ?? []))];
     const refreshNote = await saveTemplate(settings, template, store, client);
-    await interaction.update({ content: `تم تحديث رتب المنشن لقسم التكت.${refreshNote}`, components: [] });
+    await interaction.update({
+      content: `تم حفظ رتب المنشن لقسم التكت.${refreshNote}`,
+      components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("ticket-template:admin:edit").setLabel("العودة لتعديل التكتات").setStyle(ButtonStyle.Primary)
+      )]
+    });
     return;
   }
   if (interaction.customId.startsWith("ticket-template:setup-roles:")) {

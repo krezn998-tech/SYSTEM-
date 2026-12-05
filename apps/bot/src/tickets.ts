@@ -124,7 +124,8 @@ export async function openTicketFromTemplate(guild: Guild, userId: string, templ
       { id: userId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
       ...sectionRoleIds.map((id) => ({
         id,
-        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]
+        allow: [PermissionFlagsBits.ViewChannel],
+        deny: [PermissionFlagsBits.SendMessages]
       }))
     ]
   });
@@ -183,7 +184,10 @@ export async function handleTicketClaimKeyword(message: Message, store: Store) {
   await message.channel.permissionOverwrites.edit(message.guild.id, { ViewChannel: false, SendMessages: false });
   if (ownerId) await message.channel.permissionOverwrites.edit(ownerId, { ViewChannel: true, SendMessages: true });
   await message.channel.permissionOverwrites.edit(message.author.id, { ViewChannel: true, SendMessages: true });
-  for (const roleId of [...new Set([...staffRoleIds, ...settings.ticketAllowedAfterClaimRoleIds])]) {
+  for (const roleId of staffRoleIds) {
+    await message.channel.permissionOverwrites.edit(roleId, { ViewChannel: true, SendMessages: false });
+  }
+  for (const roleId of [...new Set(settings.ticketAllowedAfterClaimRoleIds)]) {
     await message.channel.permissionOverwrites.edit(roleId, { ViewChannel: true, SendMessages: true });
   }
   if (settings.ticketClaimPoints > 0) await store.addPoints(message.guild.id, message.author.id, settings.ticketClaimPoints);
@@ -199,17 +203,7 @@ export async function handleTicketSelect(interaction: StringSelectMenuInteractio
   if (interaction.customId === "ticket:admin-menu") {
     const action = interaction.values[0];
     if (action === "close") {
-      const channel = interaction.channel;
-      if (channel?.type !== ChannelType.GuildText) {
-        await interaction.reply({ content: "الإغلاق متاح داخل التكت فقط.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      if (channel.topic?.includes("ticket-closed:true")) {
-        await interaction.reply({ content: "تم إغلاق هذا التكت مسبقًا.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      await closeTicketChannel(interaction.guild, channel, interaction.user.id, store, interaction.client);
-      await interaction.reply({ content: "تم إغلاق التكت وحفظ نسخة المحادثة.", flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: "الإغلاق من داخل التكت غير متاح؛ استخدم الاختصار المخصص للإغلاق من إعدادات البوت.", flags: MessageFlags.Ephemeral });
       return;
     }
     if (action === "owner-help") {
@@ -245,11 +239,20 @@ export async function handleTicketSelect(interaction: StringSelectMenuInteractio
   await interaction.update({ content: `تم إنشاء التكت: ${channel}`, embeds: [], components: [] });
 }
 
-export async function handleTicketUserSelect(interaction: UserSelectMenuInteraction) {
+export async function handleTicketUserSelect(interaction: UserSelectMenuInteraction, store: Store) {
   if (!interaction.guild || interaction.customId !== "ticket:admin-user") return;
   const channel = interaction.channel;
-  if (channel?.type !== ChannelType.GuildText || !channel.topic?.includes("ticket-owner:")) {
+  if (channel?.type !== ChannelType.GuildText || !channel.topic?.includes("ticket-owner:") || channel.topic.includes("ticket-closed:true")) {
     await interaction.reply({ content: "الإضافة متاحة داخل التكت فقط.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  const settings = await store.getGuild(interaction.guild.id);
+  const member = interaction.member as GuildMember;
+  const staffRoleIds = ticketStaffRoles(channel, settings);
+  const isStaff = member.permissions.has(PermissionFlagsBits.ManageChannels) ||
+    member.roles.cache.some((role) => staffRoleIds.includes(role.id));
+  if (!isStaff) {
+    await interaction.reply({ content: "إضافة عضو للتكت مخصصة لفريق التكت والإدارة.", flags: MessageFlags.Ephemeral });
     return;
   }
   const userId = interaction.values[0];
@@ -335,7 +338,6 @@ export async function handleTicketButton(interaction: ButtonInteraction, store: 
           .setCustomId("ticket:admin-menu")
           .setPlaceholder("اختر إجراءً")
           .addOptions(
-            { label: "إغلاق", value: "close" },
             { label: "إضافة شخص للتكت", value: "add-member" },
             { label: "مساعدة أونر", value: "owner-help" }
           )
@@ -361,6 +363,9 @@ export async function handleTicketButton(interaction: ButtonInteraction, store: 
     if (ownerId) await channel.permissionOverwrites.edit(ownerId, { ViewChannel: true, SendMessages: true });
     await channel.permissionOverwrites.edit(interaction.user.id, { ViewChannel: true, SendMessages: true });
     for (const roleId of staffRoleIds) {
+      await channel.permissionOverwrites.edit(roleId, { ViewChannel: true, SendMessages: false });
+    }
+    for (const roleId of [...new Set(settings.ticketAllowedAfterClaimRoleIds)]) {
       await channel.permissionOverwrites.edit(roleId, { ViewChannel: true, SendMessages: true });
     }
     if (settings.ticketClaimPoints > 0) {
@@ -389,9 +394,12 @@ export async function handleTicketButton(interaction: ButtonInteraction, store: 
     await channel.permissionOverwrites.edit(guild.id, { ViewChannel: false, SendMessages: false });
     if (ownerId) await channel.permissionOverwrites.edit(ownerId, { ViewChannel: true, SendMessages: true });
     for (const roleId of staffRoleIds) {
+      await channel.permissionOverwrites.edit(roleId, { ViewChannel: true, SendMessages: false });
+    }
+    for (const roleId of [...new Set(settings.ticketAllowedAfterClaimRoleIds)]) {
       await channel.permissionOverwrites.edit(roleId, { ViewChannel: true, SendMessages: true });
     }
-    await channel.setTopic(channel.topic.split(";").filter((part) => part !== "ticket-closed:true").join(";"));
+    await channel.setTopic(channel.topic.split(";").filter((part) => !["ticket-closed:true"].includes(part) && !part.startsWith("ticket-claimed:")).join(";"));
     await channel.setName(channel.name.replace(/^closed-/, "").slice(0, 100));
     await interaction.update({
       content: "تم إعادة فتح التكت.",
@@ -412,13 +420,9 @@ export async function handleTicketButton(interaction: ButtonInteraction, store: 
     return;
   }
 
-  if (interaction.customId !== "ticket:close") return;
-  if (channel.topic.includes("ticket-closed:true")) {
-    await interaction.reply({ content: "تم إغلاق هذا التكت مسبقًا.", flags: MessageFlags.Ephemeral });
-    return;
+  if (interaction.customId === "ticket:close") {
+    await interaction.reply({ content: "هذا الزر القديم للإغلاق غير نشط. استخدم الاختصار المخصص للإغلاق.", flags: MessageFlags.Ephemeral });
   }
-  await closeTicketChannel(guild, channel, interaction.user.id, store, interaction.client);
-  await interaction.reply({ content: "تم إغلاق التكت وحفظ نسخة المحادثة.", flags: MessageFlags.Ephemeral });
 }
 
 export async function closeTicketChannel(
@@ -460,6 +464,9 @@ export async function closeTicketChannel(
   if (channel.topic?.includes("ticket-closed:true")) return;
   await channel.permissionOverwrites.edit(guild.id, { ViewChannel: false, SendMessages: false });
   if (ownerId) await channel.permissionOverwrites.edit(ownerId, { ViewChannel: false, SendMessages: false });
+  for (const roleId of [...new Set(settings.ticketAllowedAfterClaimRoleIds)]) {
+    await channel.permissionOverwrites.edit(roleId, { SendMessages: false });
+  }
   if (closedBy !== ownerId) {
     await channel.permissionOverwrites.edit(closedBy, { ViewChannel: false, SendMessages: false });
   }

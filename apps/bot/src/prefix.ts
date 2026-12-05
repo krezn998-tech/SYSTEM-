@@ -12,6 +12,7 @@ import { systemEmbed, usageEmbed } from "./embed.js";
 import { logGuildEvent } from "./logging.js";
 import type { Store } from "./store.js";
 import { closeTicketChannel } from "./tickets.js";
+import { changeMemberRole } from "./roles.js";
 
 export async function handlePrefixMessage(client: Client, store: Store, message: Message) {
   if (!message.guild || message.author.bot) return;
@@ -35,6 +36,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     "إغلاق-تكت": "close-ticket",
     "حذف-تكت": "delete-ticket",
     "نقاطي": "my-points",
+    "رتبة": "role",
     "تايم-اوت": "timeout",
     "تايم_اوت": "timeout",
     "فك-التايم-اوت": "untimeout",
@@ -258,6 +260,19 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       await logGuildEvent(message.guild, store, command === "lock" ? "قفل قناة" : "فتح قناة", `القناة: ${message.channel}\nالمنفذ: ${message.author}`);
       await message.reply({ embeds: [systemEmbed(command === "lock" ? "تم قفل القناة" : "تم فتح القناة", `${message.channel}`)] });
       return;
+    case "role": {
+      const action = args.find((item) => item === "add" || item === "remove" || item === "اضافة" || item === "إضافة" || item === "ازالة" || item === "إزالة");
+      const role = message.mentions.roles.first();
+      if (!mentioned || !role || !action) {
+        await message.reply({ embeds: [usageEmbed(`${prefix}role`, `${prefix}role @member add @role`)] });
+        return;
+      }
+      const normalizedAction = action === "add" || action === "اضافة" || action === "إضافة" ? "add" : "remove";
+      await changeMemberRole(member, mentioned, role, normalizedAction);
+      await logGuildEvent(message.guild, store, normalizedAction === "add" ? "إضافة رتبة" : "إزالة رتبة", `العضو: <@${mentioned.id}>\nالرتبة: <@&${role.id}>\nالمنفذ: ${message.author}`);
+      await message.reply({ embeds: [systemEmbed(normalizedAction === "add" ? "تمت إضافة الرتبة" : "تمت إزالة الرتبة", `<@${mentioned.id}> · <@&${role.id}>`)] });
+      return;
+    }
     case "nickname":
       if (!mentioned) {
         await message.reply({ embeds: [usageEmbed(`${prefix}nickname`, `${prefix}nickname @member New name`)] });

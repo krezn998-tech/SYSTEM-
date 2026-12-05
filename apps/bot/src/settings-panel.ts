@@ -345,7 +345,7 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
         embeds: [systemEmbed("إدارة التكتات", "أنشئ قوالب التكت وعدّلها هنا. اختر تصنيفًا من قنوات السيرفر، وقناة لنشر لوحة التكت.")],
         components: [
           new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder().setCustomId("setting:ticket-templates").setLabel("إدارة قوالب التكت").setStyle(ButtonStyle.Primary),
+            new ButtonBuilder().setCustomId("setting:ticket-templates").setLabel("التكتات والقوالب والإضافات").setStyle(ButtonStyle.Primary),
             new ButtonBuilder().setCustomId("setting:ticket-claim-config").setLabel("استلام التكت").setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId("setting:ticket-claim-roles").setLabel("رتب الاستلام").setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId("setting:ticket-owner-help").setLabel("رتب المساعدة").setStyle(ButtonStyle.Secondary),

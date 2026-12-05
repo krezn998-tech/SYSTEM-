@@ -45,6 +45,7 @@ import {
 import { makeSettingsEdit, rollbackSettings } from "./ai-config-edit.js";
 import { appliedEditReport, createPendingEdit, processEditDecision, proposalButtons, proposalMessage } from "./edit-approval.js";
 import { logGuildEvent } from "./logging.js";
+import { changeMemberRole } from "./roles.js";
 import { handlePrefixMessage } from "./prefix.js";
 import {
   handleSettingsButton,
@@ -142,6 +143,10 @@ const commands = [
     .addStringOption((option) => option.setName("reason").setDescription("Reason").setRequired(true)),
   new SlashCommandBuilder().setName("warnings").setDescription("List a member's warnings")
     .addUserOption((option) => option.setName("member").setDescription("Member")),
+  new SlashCommandBuilder().setName("role").setDescription("إضافة رتبة أو إزالتها")
+    .addStringOption((option) => option.setName("action").setDescription("الإجراء").setRequired(true).addChoices({ name: "إضافة", value: "add" }, { name: "إزالة", value: "remove" }))
+    .addUserOption((option) => option.setName("member").setDescription("العضو").setRequired(true))
+    .addRoleOption((option) => option.setName("role").setDescription("الرتبة").setRequired(true)),
   new SlashCommandBuilder().setName("lock").setDescription("Lock this text channel"),
   new SlashCommandBuilder().setName("unlock").setDescription("Unlock this text channel"),
   new SlashCommandBuilder().setName("nickname").setDescription("Change a member's nickname")
@@ -303,7 +308,7 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         else if (interaction.customId.startsWith("setting:")) await handleSettingsRoleSelect(interaction, store);
       } else if (interaction.isUserSelectMenu()) {
         if (interaction.customId.startsWith("setting:role:")) await handleSettingsUserSelect(interaction, store);
-        else if (interaction.customId === "ticket:admin-user") await handleTicketUserSelect(interaction);
+        else if (interaction.customId === "ticket:admin-user") await handleTicketUserSelect(interaction, store);
       } else if (interaction.isChannelSelectMenu()) {
         if (interaction.customId.startsWith("ticket-template:")) await handleTicketTemplateChannelSelect(interaction, store, client);
         else if (interaction.customId.startsWith("setting:")) await handleSettingsChannelSelect(interaction, store);
@@ -500,6 +505,18 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         });
         await logGuildEvent(interaction.guild, store, interaction.commandName === "lock" ? "قفل قناة" : "فتح قناة", `القناة: ${interaction.channel}\nالمنفذ: ${interaction.user}`);
         await interaction.reply({ embeds: [systemEmbed(interaction.commandName === "lock" ? "تم قفل القناة" : "تم فتح القناة", `${interaction.channel}`)] });
+        break;
+      }
+      case "role": {
+        const action = interaction.options.getString("action", true) as "add" | "remove";
+        const target = await interaction.guild.members.fetch(interaction.options.getUser("member", true).id);
+        const role = interaction.options.getRole("role", true);
+        if (!("id" in role) || !("guild" in role)) throw new Error("الرتبة غير صالحة.");
+        const resolvedRole = await interaction.guild.roles.fetch(role.id);
+        if (!resolvedRole) throw new Error("تعذر العثور على الرتبة.");
+        await changeMemberRole(member, target, resolvedRole, action);
+        await logGuildEvent(interaction.guild, store, action === "add" ? "إضافة رتبة" : "إزالة رتبة", `العضو: <@${target.id}>\nالرتبة: <@&${resolvedRole.id}>\nالمنفذ: ${interaction.user}`);
+        await interaction.reply({ embeds: [systemEmbed(action === "add" ? "تمت إضافة الرتبة" : "تمت إزالة الرتبة", `<@${target.id}> · <@&${resolvedRole.id}>`)] });
         break;
       }
       case "nickname": {
