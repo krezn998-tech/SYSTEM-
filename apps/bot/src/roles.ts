@@ -1,6 +1,22 @@
 import { PermissionFlagsBits, type GuildMember, type Role } from "discord.js";
 import { canModerateMember } from "./permissions.js";
 
+export function normalizeRoleName(name: string) {
+  return name
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase("ar");
+}
+
+export function findRolesByName(roles: Iterable<Role>, name: string) {
+  const normalizedName = normalizeRoleName(name);
+  if (!normalizedName) return [];
+  return [...roles].filter((role) => normalizeRoleName(role.name) === normalizedName);
+}
+
 export async function changeMemberRole(
   actor: GuildMember,
   target: GuildMember,

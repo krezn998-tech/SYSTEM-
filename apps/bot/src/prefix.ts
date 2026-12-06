@@ -12,7 +12,7 @@ import { systemEmbed, usageEmbed } from "./embed.js";
 import { logGuildEvent } from "./logging.js";
 import type { Store } from "./store.js";
 import { closeTicketChannel } from "./tickets.js";
-import { changeMemberRole } from "./roles.js";
+import { changeMemberRole, findRolesByName, normalizeRoleName } from "./roles.js";
 
 export async function handlePrefixMessage(client: Client, store: Store, message: Message) {
   if (!message.guild || message.author.bot) return;
@@ -261,26 +261,46 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       await message.reply({ embeds: [systemEmbed(command === "lock" ? "تم قفل القناة" : "تم فتح القناة", `${message.channel}`)] });
       return;
     case "role": {
-      const action = args.find((item) => item === "add" || item === "remove" || item === "اضافة" || item === "إضافة" || item === "ازالة" || item === "إزالة");
+      const addActions = new Set(["add", "اضافة", "اضف", "اعطاء", "عطني"]);
+      const removeActions = new Set(["remove", "ازالة", "احذف", "حذف", "شيل", "اسحب"]);
+      const actionToken = args.find((item) => {
+        const normalized = normalizeRoleName(item);
+        return addActions.has(normalized) || removeActions.has(normalized);
+      });
+      const normalizedAction = actionToken && addActions.has(normalizeRoleName(actionToken)) ? "add" : "remove";
       let role = message.mentions.roles.first();
       if (!role) {
         const roleName = args
-          .filter((item) => item !== action && !item.startsWith("<@"))
+          .filter((item) => item !== actionToken && !item.startsWith("<@"))
           .join(" ")
-          .replace(/^<@&\d+>\s*/, "")
+          .replace(/^[`"'“”‘’]+|[`"'“”‘’]+$/g, "")
           .trim();
         if (roleName) {
-          role = message.guild.roles.cache.find((item) =>
-            item.name.localeCompare(roleName, "ar", { sensitivity: "base" }) === 0 ||
-            item.name.toLocaleLowerCase("ar") === roleName.toLocaleLowerCase("ar")
-          );
+          const fetchedRoles = await message.guild.roles.fetch();
+          const matches = findRolesByName((fetchedRoles ?? message.guild.roles.cache).values(), roleName);
+          if (matches.length > 1) {
+            await message.reply({
+              embeds: [usageEmbed(
+                `${prefix}role`,
+                `${prefix}role @عضو add @رتبة`,
+                `وجدت أكثر من رتبة باسم **${roleName}**؛ منشن الرتبة لتحديدها بدقة.`
+              )]
+            });
+            return;
+          }
+          role = matches[0];
         }
       }
-      if (!mentioned || !role || !action) {
-        await message.reply({ embeds: [usageEmbed(`${prefix}role`, `${prefix}role @member add @role`)] });
+      if (!mentioned || !role || !actionToken) {
+        await message.reply({
+          embeds: [usageEmbed(
+            `${prefix}role`,
+            `${prefix}role @عضو add اسم الرتبة`,
+            `للإزالة: \`${prefix}role @عضو remove اسم الرتبة\` — ويمكنك منشن الرتبة بدل كتابة اسمها.`
+          )]
+        });
         return;
       }
-      const normalizedAction = action === "add" || action === "اضافة" || action === "إضافة" ? "add" : "remove";
       await changeMemberRole(member, mentioned, role, normalizedAction);
       await logGuildEvent(message.guild, store, normalizedAction === "add" ? "إضافة رتبة" : "إزالة رتبة", `العضو: <@${mentioned.id}>\nالرتبة: <@&${role.id}>\nالمنفذ: ${message.author}`);
       await message.reply({ embeds: [systemEmbed(normalizedAction === "add" ? "تمت إضافة الرتبة" : "تمت إزالة الرتبة", `<@${mentioned.id}> · <@&${role.id}>`)] });

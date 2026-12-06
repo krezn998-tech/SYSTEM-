@@ -57,7 +57,7 @@ export function ticketSettingsPanel(settings: GuildSettings) {
   return {
     embeds: [systemEmbed(
       "إدارة التكتات",
-      `استلام التكت: **${settings.ticketClaimKeyword}** · نقاط الاستلام: **${settings.ticketClaimPoints}**\nرتب الاستلام والكتابة والمساعدة قابلة للتعديل بدون مغادرة هذه الصفحة.`
+      `**الاستلام:** \`${settings.ticketClaimKeyword}\` · **النقاط:** ${settings.ticketClaimPoints}\n\nخصص القوالب، صلاحيات الطاقم، وقواعد الكتابة بعد الاستلام من هذه القائمة.`
     )],
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -69,7 +69,58 @@ export function ticketSettingsPanel(settings: GuildSettings) {
         new ButtonBuilder().setCustomId("setting:ticket-owner-help").setLabel("رتب المساعدة والأونر").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId("setting:ticket-help-roles").setLabel("رتب الإدارة").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId("setting:ticket-after-claim").setLabel("الكتابة بعد الاستلام").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId("setting:home").setLabel("رجوع").setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId("setting:home").setLabel("القائمة الرئيسية").setStyle(ButtonStyle.Secondary)
+      )
+    ]
+  };
+}
+
+function settingsChannelsPanel(settings: GuildSettings) {
+  return {
+    embeds: [systemEmbed(
+      "قنوات النظام",
+      `**السجلات:** ${settings.logChannelId ? `<#${settings.logChannelId}>` : "غير محددة"}\n**الترحيب:** ${settings.welcomeChannelId ? `<#${settings.welcomeChannelId}>` : "غير محددة"}\n\nاختر القناة التي تريد ربطها بالنظام.`
+    )],
+    components: [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:channel:logs").setLabel("قناة السجلات").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:channel:welcome").setLabel("قناة الترحيب").setStyle(ButtonStyle.Primary)
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:home").setLabel("القائمة الرئيسية").setStyle(ButtonStyle.Secondary)
+      )
+    ]
+  };
+}
+
+function commandPermissionsPanel() {
+  return {
+    embeds: [systemEmbed("صلاحيات الأوامر", "اختر أمرًا لتعيين الرتب المسموح لها باستخدامه. إذا أزلت كل الرتب، يرجع الأمر إلى صلاحيات Discord الافتراضية.")],
+    components: [
+      commandSelector(),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:aliases").setLabel("إدارة الاختصارات").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:home").setLabel("القائمة الرئيسية").setStyle(ButtonStyle.Secondary)
+      )
+    ]
+  };
+}
+
+async function pointsSettingsPanel(store: Store, guildId: string, settings: GuildSettings) {
+  const leaderboard = await store.getPointLeaderboard(guildId, 10);
+  const lines = leaderboard.map((record, index) => `**${index + 1}.** <@${record.userId}> — **${record.points}** نقطة`);
+  return {
+    embeds: [systemEmbed(
+      "النقاط والمكافآت",
+      `**أعلى الأعضاء نقاطًا**\n${lines.join("\n") || "لا توجد نقاط مسجلة حتى الآن."}\n\n**الإعدادات الحالية**\nالأمر الافتراضي: **${settings.commandUsagePoints}** نقطة · استلام التكت: **${settings.ticketClaimPoints}** نقطة`
+    )],
+    components: [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:points:edit").setLabel("النقاط الافتراضية").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:points:commands").setLabel("نقاط كل أمر").setStyle(ButtonStyle.Primary)
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:home").setLabel("القائمة الرئيسية").setStyle(ButtonStyle.Secondary)
       )
     ]
   };
@@ -82,21 +133,21 @@ export function settingsDashboard(settings: GuildSettings) {
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId("setting:section")
-          .setPlaceholder("اختر قسم الإعدادات")
+          .setPlaceholder("إعدادات السيرفر · اختر القسم")
           .addOptions(
-            { label: "صلاحيات الأوامر", value: "commands" },
-            { label: "البادئة", value: "prefix" },
-            { label: "الأنظمة", value: "modules" },
-            { label: "التكتات", value: "tickets" },
-            { label: "النقاط والألعاب", value: "points" },
-            { label: "الرسائل والإيمبد", value: "messages" },
-            { label: "قنوات النظام", value: "channels" },
-            { label: "الذكاء الاصطناعي", value: "ai" }
+            { label: "صلاحيات الأوامر", value: "commands", description: "حدد الرتب المسموح لها بكل أمر", emoji: "🛡️" },
+            { label: "البادئة والاختصارات", value: "prefix", description: "خصص طريقة كتابة أوامر البوت", emoji: "⌨️" },
+            { label: "الأنظمة", value: "modules", description: "فعّل أو أوقف أنظمة البوت", emoji: "⚙️" },
+            { label: "التكتات", value: "tickets", description: "القوالب والاستلام والصلاحيات", emoji: "🎫" },
+            { label: "النقاط", value: "points", description: "لوحة النقاط وإعداد مكافآت الأوامر", emoji: "⭐" },
+            { label: "الرسائل والترحيب", value: "messages", description: "عدّل رسالة الترحيب وشكلها", emoji: "💬" },
+            { label: "القنوات والسجلات", value: "channels", description: "حدد قنوات السجلات والترحيب", emoji: "📋" },
+            { label: "الذكاء الاصطناعي", value: "ai", description: "مسودات إعدادات بموافقة المالك", emoji: "✨" }
           )
       ),
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId("setting:aliases").setLabel("الاختصارات").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId("setting:ticket-templates").setLabel("إدارة التكتات كاملة").setStyle(ButtonStyle.Primary)
+        new ButtonBuilder().setCustomId("setting:aliases").setLabel("إدارة الاختصارات").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:ticket-templates").setLabel("إدارة قوالب التكت").setStyle(ButtonStyle.Primary)
       )
     ]
   };
@@ -143,12 +194,37 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
     await interaction.update(ticketManagementPanel());
     return;
   }
+  if (interaction.customId === "setting:ticket-settings") {
+    await interaction.update(ticketSettingsPanel(settings));
+    return;
+  }
+  if (interaction.customId === "setting:commands") {
+    if (!(await canManageSettings(interaction.guild, interaction.user.id, settings))) {
+      await interaction.reply({ content: "إعداد صلاحيات الأوامر متاح لإدارة السيرفر فقط.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await interaction.update(commandPermissionsPanel());
+    return;
+  }
+  if (interaction.customId === "setting:points-home") {
+    if (!(await canManageSettings(interaction.guild, interaction.user.id, settings))) {
+      await interaction.reply({ content: "إعداد النقاط متاح لإدارة السيرفر فقط.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await interaction.update(await pointsSettingsPanel(store, interaction.guild.id, settings));
+    return;
+  }
   if (interaction.customId === "setting:ticket-claim-roles") {
     await interaction.update({
       embeds: [systemEmbed("رتب استلام التكت", "اختر الرتب المسموح لها بكتابة كلمة الاستلام.")],
-      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
-        new RoleSelectMenuBuilder().setCustomId("setting:ticket-claim-role").setPlaceholder("اختر رتب الاستلام").setMinValues(0).setMaxValues(25)
-      )]
+      components: [
+        new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+          new RoleSelectMenuBuilder().setCustomId("setting:ticket-claim-role").setPlaceholder("ابحث واختر الرتب").setMinValues(0).setMaxValues(25)
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:ticket-settings").setLabel("العودة لإعدادات التكت").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
@@ -172,32 +248,51 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
   if (interaction.customId === "setting:ticket-owner-help") {
     await interaction.update({
       embeds: [systemEmbed("رتب مساعدة الأونر", "اختر الرتب التي يُمنشنها البوت عند طلب مساعدة الأونر.")],
-      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
-        new RoleSelectMenuBuilder().setCustomId("setting:ticket-owner-role").setPlaceholder("اختر رتب الأونر").setMinValues(0).setMaxValues(25)
-      )]
+      components: [
+        new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+          new RoleSelectMenuBuilder().setCustomId("setting:ticket-owner-role").setPlaceholder("ابحث واختر الرتب").setMinValues(0).setMaxValues(25)
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:ticket-settings").setLabel("العودة لإعدادات التكت").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
   if (interaction.customId === "setting:ticket-help-roles") {
     await interaction.update({
       embeds: [systemEmbed("رتب مساعدة الإدارة", "اختر الرتب المسموح لها باستخدام زر مساعدة الإدارة داخل التكت.")],
-      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
-        new RoleSelectMenuBuilder().setCustomId("setting:ticket-help-role").setPlaceholder("اختر رتب مساعدة الإدارة").setMinValues(0).setMaxValues(25)
-      )]
+      components: [
+        new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+          new RoleSelectMenuBuilder().setCustomId("setting:ticket-help-role").setPlaceholder("ابحث واختر الرتب").setMinValues(0).setMaxValues(25)
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:ticket-settings").setLabel("العودة لإعدادات التكت").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
   if (interaction.customId === "setting:ticket-after-claim") {
     await interaction.update({
       embeds: [systemEmbed("الكتابة بعد الاستلام", "اختر رتبًا إضافية يسمح لها بالاستمرار في التكت بعد الاستلام.")],
-      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
-        new RoleSelectMenuBuilder().setCustomId("setting:ticket-after-claim-role").setPlaceholder("اختر الرتب المسموح لها").setMinValues(0).setMaxValues(25)
-      )]
+      components: [
+        new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+          new RoleSelectMenuBuilder().setCustomId("setting:ticket-after-claim-role").setPlaceholder("ابحث واختر الرتب").setMinValues(0).setMaxValues(25)
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:ticket-settings").setLabel("العودة لإعدادات التكت").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
   if (interaction.customId === "setting:home") {
     await interaction.update(settingsDashboard(settings));
+    return;
+  }
+  if (interaction.customId === "setting:channels-home") {
+    await interaction.update(settingsChannelsPanel(settings));
     return;
   }
   if (interaction.customId.startsWith("setting:module:")) {
@@ -209,7 +304,10 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
     if (!(key in settings.modules)) throw new Error("النظام غير صالح.");
     settings.modules[key] = !settings.modules[key];
     await store.setGuild(settings);
-    await interaction.update(settingsDashboard(settings));
+    await interaction.update({
+      embeds: [systemEmbed("أنظمة البوت", "اختر النظام لتشغيله أو إيقافه. اللون الأخضر يعني أن النظام مفعّل.")],
+      components: moduleControls(settings)
+    });
     return;
   }
   if (interaction.customId === "setting:points:edit") {
@@ -246,16 +344,21 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
     }
     await interaction.update({
       embeds: [systemEmbed("نقاط الأوامر", "اختر الأمر لتحديد عدد النقاط التي يحصل عليها عند استخدامه بنجاح.")],
-      components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder()
-          .setCustomId("setting:point-command")
-          .setPlaceholder("اختر الأمر")
-          .addOptions(editableCommands.map(([value, label]) => ({
-            label,
-            value,
-            description: `النقاط الحالية: ${settings.commandPoints[value] ?? settings.commandUsagePoints}`
-          })))
-      )]
+      components: [
+        new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+          new StringSelectMenuBuilder()
+            .setCustomId("setting:point-command")
+            .setPlaceholder("اختر أمرًا لضبط نقاطه")
+            .addOptions(editableCommands.map(([value, label]) => ({
+              label,
+              value,
+              description: `النقاط الحالية: ${settings.commandPoints[value] ?? settings.commandUsagePoints}`
+            })))
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:points-home").setLabel("العودة للنقاط").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
@@ -265,8 +368,14 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
       return;
     }
     await interaction.update({
-      embeds: [systemEmbed("اختصارات الأوامر", "اختر الأمر الذي تريد إضافة اختصارات له أو تعديلها.")],
-      components: [aliasCommandSelector()]
+      embeds: [systemEmbed("اختصارات الأوامر", "اختر أمرًا لإضافة اختصاراته أو تعديلها. يمكنك كتابة عدة اختصارات بالعربية أو الإنجليزية.")],
+      components: [
+        aliasCommandSelector(),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:commands").setLabel("صلاحيات الأوامر").setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId("setting:home").setLabel("القائمة الرئيسية").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
@@ -276,11 +385,11 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
       return;
     }
     await interaction.update({
-      embeds: [systemEmbed("إدارة الرتب", "اختر الإضافة أو الإزالة، ثم اختر العضو والرتبة.")],
+      embeds: [systemEmbed("إدارة رتب الأعضاء", "اختر الإجراء، ثم حدد العضو والرتبة.\n\n**الخطوات**\n١. إضافة أو إزالة\n٢. اختيار العضو\n٣. اختيار الرتبة")],
       components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId("setting:role-action:add").setLabel("إضافة رتبة").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId("setting:role-action:remove").setLabel("إزالة رتبة").setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId("setting:home").setLabel("رجوع").setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId("setting:role-action:add").setLabel("إضافة رتبة").setEmoji("➕").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("setting:role-action:remove").setLabel("إزالة رتبة").setEmoji("➖").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("setting:home").setLabel("الرئيسية").setEmoji("↩️").setStyle(ButtonStyle.Secondary)
       )]
     });
     return;
@@ -293,14 +402,19 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
     const action = interaction.customId.slice("setting:role-action:".length);
     if (action !== "add" && action !== "remove") throw new Error("إجراء الرتبة غير صالح.");
     await interaction.update({
-      embeds: [systemEmbed(action === "add" ? "إضافة رتبة" : "إزالة رتبة", "اختر العضو أولًا.")],
-      components: [new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
-        new UserSelectMenuBuilder()
-          .setCustomId(`setting:role-member:${action}`)
-          .setPlaceholder("اختر العضو")
-          .setMinValues(1)
-          .setMaxValues(1)
-      )]
+      embeds: [systemEmbed(action === "add" ? "إضافة رتبة · ١ من ٣" : "إزالة رتبة · ١ من ٣", "اختر العضو الذي تريد تعديل رتبته.")],
+      components: [
+        new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
+          new UserSelectMenuBuilder()
+            .setCustomId(`setting:role-member:${action}`)
+            .setPlaceholder("ابحث عن العضو بالاسم")
+            .setMinValues(1)
+            .setMaxValues(1)
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:roles").setLabel("إلغاء والعودة").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
@@ -312,14 +426,19 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
     const channelType = interaction.customId.slice("setting:channel:".length);
     if (channelType !== "logs" && channelType !== "welcome") throw new Error("نوع القناة غير صالح.");
     await interaction.update({
-      embeds: [systemEmbed("اختيار القناة", "اختر قناة نصية أو أزل الاختيار لتعطيلها.")],
-      components: [new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
-        new ChannelSelectMenuBuilder()
-          .setCustomId(`setting:channel-select:${channelType}`)
-          .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-          .setMinValues(0)
-          .setMaxValues(1)
-      )]
+      embeds: [systemEmbed(channelType === "logs" ? "قناة السجلات" : "قناة الترحيب", "اختر قناة نصية. أزل الاختيار من القائمة لتعطيل هذا الإعداد.")],
+      components: [
+        new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+          new ChannelSelectMenuBuilder()
+            .setCustomId(`setting:channel-select:${channelType}`)
+            .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+            .setMinValues(0)
+            .setMaxValues(1)
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:channels-home").setLabel("العودة لقنوات النظام").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
@@ -331,15 +450,7 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
   if (interaction.customId === "setting:section") {
     const section = interaction.values[0];
     if (section === "commands") {
-      await interaction.update({
-        embeds: [systemEmbed("صلاحيات الأوامر", "اختر أمرًا ثم حدد الرتب المسموح لها باستخدامه. اترك الرتب فارغة للعودة إلى صلاحيات Discord الافتراضية.")],
-        components: [
-          commandSelector(),
-          new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder().setCustomId("setting:aliases").setLabel("تعديل الاختصارات").setStyle(ButtonStyle.Secondary)
-          )
-        ]
-      });
+      await interaction.update(commandPermissionsPanel());
       return;
     }
     if (section === "prefix") {
@@ -357,7 +468,7 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
     }
     if (section === "modules") {
       await interaction.update({
-        embeds: [systemEmbed("أنظمة البوت", "اضغط على النظام لتفعيله أو إيقافه.")],
+        embeds: [systemEmbed("أنظمة البوت", "اختر النظام لتشغيله أو إيقافه. اللون الأخضر يعني أن النظام مفعّل.")],
         components: moduleControls(settings)
       });
       return;
@@ -367,17 +478,7 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
       return;
     }
     if (section === "points") {
-      const leaderboard = await store.getPointLeaderboard(interaction.guild.id, 10);
-      const lines = leaderboard.map((record, index) => `**${index + 1}.** <@${record.userId}> — **${record.points}** نقطة`);
-      await interaction.update({
-        embeds: [systemEmbed("لوحة النقاط", `${lines.join("\n") || "لا توجد نقاط مسجلة بعد."}\n\nالنقاط الافتراضية للأوامر: **${settings.commandUsagePoints}** · استلام التكت: **${settings.ticketClaimPoints}**`)],
-        components: [
-          new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder().setCustomId("setting:points:edit").setLabel("النقاط العامة").setStyle(ButtonStyle.Secondary),
-            new ButtonBuilder().setCustomId("setting:points:commands").setLabel("نقاط كل أمر").setStyle(ButtonStyle.Primary)
-          )
-        ]
-      });
+      await interaction.update(await pointsSettingsPanel(store, interaction.guild.id, settings));
       return;
     }
     if (section === "messages") {
@@ -398,13 +499,8 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
       return;
     }
     if (section === "channels") {
-      await interaction.update({
-        embeds: [systemEmbed("قنوات النظام", `قناة السجلات: ${settings.logChannelId ? `<#${settings.logChannelId}>` : "غير محددة"}\nقناة الترحيب: ${settings.welcomeChannelId ? `<#${settings.welcomeChannelId}>` : "غير محددة"}`)],
-        components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder().setCustomId("setting:channel:logs").setLabel("تحديد قناة السجلات").setStyle(ButtonStyle.Secondary),
-          new ButtonBuilder().setCustomId("setting:channel:welcome").setLabel("تحديد قناة الترحيب").setStyle(ButtonStyle.Primary)
-        )]
-      });
+      await interaction.update(settingsChannelsPanel(settings));
+      return;
     }
     if (section === "ai") {
       if (!isBotOwner(interaction.user.id)) {
@@ -433,12 +529,19 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
     const command = interaction.values[0];
     const roles = new RoleSelectMenuBuilder()
       .setCustomId(`setting:roles:${command}`)
-      .setPlaceholder("اختر الرتب المسموح لها")
+      .setPlaceholder("ابحث واختر الرتب المسموح لها")
       .setMinValues(0)
       .setMaxValues(25);
+    const commandLabel = editableCommands.find(([value]) => value === command)?.[1] ?? command;
     await interaction.update({
-      embeds: [systemEmbed(`رتب الأمر ${command}`, "اختر الرتب التي يسمح لها باستخدام الأمر. الاختيار الفارغ يعيد صلاحيات Discord الافتراضية.")],
-      components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(roles)]
+      embeds: [systemEmbed(`صلاحيات: ${commandLabel}`, "حدد الرتب التي يمكنها استخدام هذا الأمر. اترك الاختيار فارغًا لاستخدام صلاحيات Discord الافتراضية.")],
+      components: [
+        new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(roles),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("setting:commands").setLabel("قائمة الصلاحيات").setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId("setting:home").setLabel("القائمة الرئيسية").setStyle(ButtonStyle.Secondary)
+        )
+      ]
     });
     return;
   }
@@ -449,7 +552,8 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
     }
     const command = interaction.values[0];
     if (command === "setting" || !editableCommands.some(([value]) => value === command)) throw new Error("الأمر المختار غير صالح.");
-    const modal = new ModalBuilder().setCustomId(`setting:alias-edit:${command}`).setTitle(`اختصارات ${command}`);
+    const commandLabel = editableCommands.find(([value]) => value === command)?.[1] ?? command;
+    const modal = new ModalBuilder().setCustomId(`setting:alias-edit:${command}`).setTitle(`اختصارات ${commandLabel}`);
     const aliases = new TextInputBuilder()
       .setCustomId("aliases")
       .setLabel("اختصارات مفصولة بفواصل أو أسطر")
@@ -492,14 +596,15 @@ export async function handleSettingsChannelSelect(interaction: ChannelSelectMenu
   }
   const type = interaction.customId.slice("setting:channel-select:".length);
   const channelId = interaction.values[0];
-  if (type === "logs") settings.logChannelId = channelId;
-  else if (type === "welcome") settings.welcomeChannelId = channelId;
-  else throw new Error("نوع القناة غير صالح.");
+  if (type === "logs") {
+    if (channelId) settings.logChannelId = channelId;
+    else delete settings.logChannelId;
+  } else if (type === "welcome") {
+    if (channelId) settings.welcomeChannelId = channelId;
+    else delete settings.welcomeChannelId;
+  } else throw new Error("نوع القناة غير صالح.");
   await store.setGuild(settings);
-  await interaction.update({
-    embeds: [systemEmbed("قنوات النظام", "تم تحديث القناة.")],
-    components: []
-  });
+  await interaction.update(settingsChannelsPanel(settings));
 }
 
 export async function handleSettingsRoleSelect(interaction: RoleSelectMenuInteraction, store: Store) {
@@ -554,7 +659,7 @@ export async function handleSettingsRoleSelect(interaction: RoleSelectMenuIntera
   if (interaction.values.length) settings.commandRoles[command] = interaction.values;
   else delete settings.commandRoles[command];
   await store.setGuild(settings);
-  await interaction.update(settingsDashboard(settings));
+  await interaction.update(commandPermissionsPanel());
 }
 
 export async function handleSettingsUserSelect(interaction: UserSelectMenuInteraction, store: Store) {
@@ -567,14 +672,19 @@ export async function handleSettingsUserSelect(interaction: UserSelectMenuIntera
   const action = interaction.customId.slice("setting:role-member:".length);
   const userId = interaction.values[0];
   await interaction.update({
-    embeds: [systemEmbed("اختر الرتبة", `<@${userId}>`)],
-    components: [new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
-      new RoleSelectMenuBuilder()
-        .setCustomId(`setting:role-role:${action}:${userId}`)
-        .setPlaceholder("اختر الرتبة")
-        .setMinValues(1)
-        .setMaxValues(1)
-    )]
+    embeds: [systemEmbed("اختيار الرتبة · ٢ من ٣", `العضو المحدد: <@${userId}>\nاختر الرتبة التي تريد ${action === "add" ? "إضافتها" : "إزالتها"}.`)],
+    components: [
+      new ActionRowBuilder<RoleSelectMenuBuilder>().addComponents(
+        new RoleSelectMenuBuilder()
+          .setCustomId(`setting:role-role:${action}:${userId}`)
+          .setPlaceholder("ابحث عن الرتبة بالاسم")
+          .setMinValues(1)
+          .setMaxValues(1)
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:roles").setLabel("إلغاء والعودة").setStyle(ButtonStyle.Secondary)
+      )
+    ]
   });
 }
 
@@ -679,13 +789,21 @@ export async function handleSettingsModal(interaction: ModalSubmitInteraction, s
     return;
   }
   await store.setGuild(settings);
-  await interaction.reply(settingsDashboard(settings));
+  if (interaction.customId === "setting:ticket-claim-config") {
+    await interaction.reply(ticketSettingsPanel(settings));
+  } else if (interaction.customId === "setting:points" || interaction.customId.startsWith("setting:point-edit:")) {
+    await interaction.reply(await pointsSettingsPanel(store, interaction.guild.id, settings));
+  } else if (interaction.customId.startsWith("setting:alias-edit:")) {
+    await interaction.reply(commandPermissionsPanel());
+  } else {
+    await interaction.reply(settingsDashboard(settings));
+  }
 }
 
 function commandSelector() {
   return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-    new StringSelectMenuBuilder().setCustomId("setting:command").setPlaceholder("اختر الأمر").addOptions(
-      editableCommands.map(([value, label]) => ({ label, value }))
+    new StringSelectMenuBuilder().setCustomId("setting:command").setPlaceholder("ابحث عن الأمر واختره").addOptions(
+      editableCommands.map(([value, label]) => ({ label, value, description: `الأمر: ${value}` }))
     )
   );
 }
@@ -708,6 +826,7 @@ function moduleControls(settings: GuildSettings) {
     moderation: "الإدارة",
     tickets: "التكتات",
     levels: "المستويات",
+    games: "الألعاب",
     ai: "الذكاء الاصطناعي"
   };
   const buttons = Object.entries(settings.modules).map(([key, enabled]) =>
@@ -719,7 +838,7 @@ function moduleControls(settings: GuildSettings) {
   return [
     new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(0, 5)),
     new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId("setting:home").setLabel("رجوع").setStyle(ButtonStyle.Primary)
+      new ButtonBuilder().setCustomId("setting:home").setLabel("القائمة الرئيسية").setStyle(ButtonStyle.Secondary)
     )
   ];
 }
@@ -729,10 +848,16 @@ function settingsEmbed(settings: GuildSettings) {
     moderation: "الإدارة",
     tickets: "التكتات",
     levels: "المستويات",
+    games: "الألعاب",
     ai: "الذكاء الاصطناعي"
   };
-  const modules = Object.entries(settings.modules).map(([key, enabled]) => `${moduleLabels[key] ?? key}: ${enabled ? "مفعّل" : "متوقف"}`).join(" · ");
-  return systemEmbed("لوحة إعدادات السيرفر", `البادئة: **${settings.prefixes.join(", ")}**\nالأنظمة: ${modules}\nنقاط الأمر: **${settings.commandUsagePoints}** · استلام التكت: **${settings.ticketClaimPoints}**`);
+  const modules = Object.entries(settings.modules)
+    .map(([key, enabled]) => `${enabled ? "🟢" : "⚪"} ${moduleLabels[key] ?? key}`)
+    .join("  ·  ");
+  return systemEmbed(
+    "إعدادات السيرفر",
+    `اختر القسم من القائمة، ثم اتبع التعليمات الظاهرة.\n\n**البادئة**\n\`${settings.prefixes.join("`, `")}\`\n\n**الأنظمة**\n${modules}\n\n**النقاط**\nالأوامر: **${settings.commandUsagePoints}**  ·  استلام التكت: **${settings.ticketClaimPoints}**`
+  );
 }
 
 async function canManageSettings(guild: import("discord.js").Guild, userId: string, settings: GuildSettings) {
