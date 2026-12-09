@@ -77,6 +77,8 @@ export interface LevelPeriodRecord {
   dayXp: number;
   weekKey: string;
   weekXp: number;
+  monthKey: string;
+  monthXp: number;
 }
 
 export interface WarningRecord {
@@ -236,12 +238,23 @@ export class Store {
     return total;
   }
 
-  async getLevelLeaderboard(guildId: string, period: "day" | "week", limit = 10) {
+  async getLevelLeaderboard(guildId: string, period: "all" | "month" | "week" | "day", limit = 10) {
+    if (period === "all") {
+      if (this.levels) {
+        return this.levels.find({ guildId }).sort({ xp: -1 }).limit(limit).toArray();
+      }
+      return [...this.memoryLevels.entries()]
+        .filter(([key]) => key.startsWith(`${guildId}:`))
+        .map(([key, xp]) => ({ guildId, userId: key.slice(guildId.length + 1), xp }))
+        .sort((left, right) => right.xp - left.xp)
+        .slice(0, limit);
+    }
     const dayKey = levelDayKey();
     const weekKey = levelWeekKey();
-    const key = period === "day" ? dayKey : weekKey;
-    const xpField = period === "day" ? "dayXp" : "weekXp";
-    const periodField = period === "day" ? "dayKey" : "weekKey";
+    const monthKey = levelMonthKey();
+    const key = period === "day" ? dayKey : period === "week" ? weekKey : monthKey;
+    const xpField = period === "day" ? "dayXp" : period === "week" ? "weekXp" : "monthXp";
+    const periodField = period === "day" ? "dayKey" : period === "week" ? "weekKey" : "monthKey";
     if (this.levelPeriods) {
       return this.levelPeriods.find({ guildId, [periodField]: key, [xpField]: { $gt: 0 } })
         .sort({ [xpField]: -1 })
@@ -254,10 +267,10 @@ export class Store {
       .slice(0, limit);
   }
 
-  async resetLevelPeriod(guildId: string, period: "day" | "week") {
-    const periodKey = period === "day" ? levelDayKey() : levelWeekKey();
-    const keyField = period === "day" ? "dayKey" : "weekKey";
-    const xpField = period === "day" ? "dayXp" : "weekXp";
+  async resetLevelPeriod(guildId: string, period: "day" | "week" | "month") {
+    const periodKey = period === "day" ? levelDayKey() : period === "week" ? levelWeekKey() : levelMonthKey();
+    const keyField = period === "day" ? "dayKey" : period === "week" ? "weekKey" : "monthKey";
+    const xpField = period === "day" ? "dayXp" : period === "week" ? "weekXp" : "monthXp";
     if (this.levelPeriods) {
       await this.levelPeriods.updateMany({ guildId }, { $set: { [keyField]: periodKey, [xpField]: 0 } });
       return;
@@ -281,7 +294,9 @@ export class Store {
           dayKey,
           dayXp: { $cond: [{ $eq: ["$dayKey", dayKey] }, { $add: [{ $ifNull: ["$dayXp", 0] }, amount] }, amount] },
           weekKey,
-          weekXp: { $cond: [{ $eq: ["$weekKey", weekKey] }, { $add: [{ $ifNull: ["$weekXp", 0] }, amount] }, amount] }
+          weekXp: { $cond: [{ $eq: ["$weekKey", weekKey] }, { $add: [{ $ifNull: ["$weekXp", 0] }, amount] }, amount] },
+          monthKey: levelMonthKey(),
+          monthXp: { $cond: [{ $eq: ["$monthKey", levelMonthKey()] }, { $add: [{ $ifNull: ["$monthXp", 0] }, amount] }, amount] }
         } }],
         { upsert: true }
       );
@@ -294,7 +309,9 @@ export class Store {
       dayKey,
       dayXp: (previous?.dayKey === dayKey ? previous.dayXp : 0) + amount,
       weekKey,
-      weekXp: (previous?.weekKey === weekKey ? previous.weekXp : 0) + amount
+      weekXp: (previous?.weekKey === weekKey ? previous.weekXp : 0) + amount,
+      monthKey: levelMonthKey(),
+      monthXp: (previous?.monthKey === levelMonthKey() ? previous.monthXp : 0) + amount
     });
     await this.persistFallbackLevelPeriods();
   }
@@ -495,7 +512,7 @@ export class Store {
     });
     await this.loadFallbackMap(this.localLevelPeriodsPath, "level periods", (value) => {
       if (!isRecord(value) || typeof value.guildId !== "string" || typeof value.userId !== "string") return;
-      if (typeof value.dayKey !== "string" || typeof value.dayXp !== "number" || typeof value.weekKey !== "string" || typeof value.weekXp !== "number") return;
+      if (typeof value.dayKey !== "string" || typeof value.dayXp !== "number" || typeof value.weekKey !== "string" || typeof value.weekXp !== "number" || typeof value.monthKey !== "string" || typeof value.monthXp !== "number") return;
       const record = value as unknown as LevelPeriodRecord;
       this.memoryLevelPeriods.set(`${record.guildId}:${record.userId}`, record);
     });
@@ -642,6 +659,10 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 
 function levelDayKey(date = new Date()) {
   return date.toISOString().slice(0, 10);
+}
+
+function levelMonthKey(date = new Date()) {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 function levelWeekKey(date = new Date()) {

@@ -8,7 +8,7 @@ import {
   type Message
 } from "discord.js";
 import { allowed, canModerateMember } from "./permissions.js";
-import { profileEmbed, systemEmbed, usageEmbed } from "./embed.js";
+import { leaderboardEmbed, leaderboardPeriodRow, profileEmbed, systemEmbed, usageEmbed } from "./embed.js";
 import { logGuildEvent } from "./logging.js";
 import type { Store } from "./store.js";
 import { closeTicketChannel } from "./tickets.js";
@@ -32,6 +32,9 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     "بطاقة": "profile",
     "بروفايل": "profile",
     "إحصائيات": "profile",
+    "توب": "top",
+    "توب-شامل": "top",
+    "توب-شهري": "top-month",
     "توب-يومي": "top-day",
     "توب-اسبوعي": "top-week",
     "توب-أسبوعي": "top-week",
@@ -68,6 +71,11 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     unlock: "moderation",
     nickname: "moderation",
     role: "moderation",
+    profile: "levels",
+    "top-day": "levels",
+    "top-week": "levels",
+    top: "levels",
+    "top-month": "levels",
     points: "moderation",
     "points-add": "moderation",
     "points-remove": "moderation",
@@ -160,12 +168,24 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       await message.reply({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)] });
       return;
     }
+    case "top":
+    case "top-month":
     case "top-day":
     case "top-week": {
-      const period = command === "top-day" ? "day" : "week";
+      const period = command === "top" ? "all" : command === "top-month" ? "month" : command === "top-day" ? "day" : "week";
       const leaders = await store.getLevelLeaderboard(message.guild.id, period, 10);
-      const lines = leaders.map((record, index) => `**${index + 1}.** <@${record.userId}> · **${period === "day" ? record.dayXp : record.weekXp} XP**`);
-      await message.reply({ embeds: [systemEmbed(period === "day" ? "أفضل أعضاء اليوم" : "أفضل أعضاء الأسبوع", lines.join("\n") || "لا يوجد ترتيب مسجل حتى الآن.")] });
+      const entries = period === "all"
+        ? leaders.map((leader) => {
+            if (!("xp" in leader)) return null;
+            return { userId: leader.userId, xp: leader.xp, level: Math.floor(Math.sqrt(leader.xp / 50)) };
+          }).filter((entry): entry is { userId: string; xp: number; level: number } => entry !== null)
+        : leaders.map((leader) => {
+            if ("xp" in leader) return null;
+            const xp = period === "day" ? leader.dayXp : period === "week" ? leader.weekXp : leader.monthXp;
+            return { userId: leader.userId, xp, level: Math.floor(Math.sqrt(xp / 50)) };
+          }).filter((entry): entry is { userId: string; xp: number; level: number } => entry !== null);
+      const labels = { all: "الشامل", month: "شهري", week: "أسبوعي", day: "يومي" } as const;
+      await message.reply({ embeds: [leaderboardEmbed("LEADERBOARD", labels[period], entries)], components: [leaderboardPeriodRow()] });
       return;
     }
     case "close-ticket": {

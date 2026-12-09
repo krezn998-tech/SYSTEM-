@@ -1,4 +1,4 @@
-import { EmbedBuilder, type ColorResolvable, type GuildMember } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type ColorResolvable, type GuildMember } from "discord.js";
 
 export const uiColors = {
   neutral: 0x2f3136,
@@ -49,6 +49,7 @@ export function profileEmbed(member: GuildMember, data: MemberProfileData) {
   const levelEnd = 50 * (data.level + 1) * (data.level + 1);
   const levelXp = Math.max(0, data.xp - levelStart);
   const levelNeed = Math.max(1, levelEnd - levelStart);
+  const remainingXp = Math.max(0, levelNeed - levelXp);
   const progress = Math.min(10, Math.max(0, Math.floor((levelXp / levelNeed) * 10)));
   const progressBar = `${"▰".repeat(progress)}${"▱".repeat(10 - progress)}`;
   const timeoutUntil = member.communicationDisabledUntilTimestamp;
@@ -58,7 +59,7 @@ export function profileEmbed(member: GuildMember, data: MemberProfileData) {
 
   return new EmbedBuilder()
     .setTitle("إحصائيات العضو")
-    .setDescription(`${member}\n🧭 المستوى: **${data.level}**\n📊 التقدم: ${progressBar} · **${levelXp}/${levelNeed} XP**`)
+    .setDescription(`${member}\n🧭 المستوى: **${data.level}**\n📊 التقدم: ${progressBar}\nباقي **${remainingXp} XP** لللفل التالي`)
     .setThumbnail(member.displayAvatarURL({ size: 128 }))
     .setColor(uiColors.info)
     .addFields(
@@ -67,11 +68,56 @@ export function profileEmbed(member: GuildMember, data: MemberProfileData) {
       { name: "⏱️ التايم", value: timeoutLabel, inline: true },
       { name: "🎟️ التذاكر المفتوحة", value: String(data.openTickets), inline: true },
       { name: "✅ التذاكر المستلمة", value: String(data.receivedTickets), inline: true },
-      { name: "⚠️ التحذيرات", value: `${data.warningsReceived} مستلمة · ${data.warningsSent} مرسلة`, inline: true }
+      { name: "⚠️ التحذيرات المستلمة", value: String(data.warningsReceived), inline: true },
+      { name: "⚠️ التحذيرات المرسلة", value: String(data.warningsSent), inline: true }
     )
     .addFields({ name: "آخر النشاطات", value: data.latestActivity ?? "لا يوجد نشاط بعد" })
     .setFooter({ text: "نظام البوت" })
     .setTimestamp();
+}
+
+export interface LeaderboardEntry {
+  userId: string;
+  xp: number;
+  level: number;
+}
+
+export function leaderboardEmbed(title: string, periodLabel: string, leaders: LeaderboardEntry[]) {
+  const embed = new EmbedBuilder()
+    .setTitle(title)
+    .setDescription(`**${periodLabel}**\n`)
+    .setColor(uiColors.info)
+    .setTimestamp();
+
+  const top = leaders.slice(0, 3);
+  const medals = ["🥇", "🥈", "🥉"];
+  top.forEach((leader, index) => {
+    embed.addFields({
+      name: `${medals[index]} · المرتبة ${index + 1}`,
+      value: `<@${leader.userId}>\nلفل **${leader.level}** · **${leader.xp.toLocaleString("en-US")} XP**`,
+      inline: true
+    });
+  });
+
+  const rest = leaders.slice(3);
+  if (rest.length) {
+    embed.addFields({
+      name: "القائمة",
+      value: rest.map((leader, index) => `**${index + 4}.** <@${leader.userId}> · لفل ${leader.level} · **${leader.xp.toLocaleString("en-US")} XP**`).join("\n")
+    });
+  }
+  if (!leaders.length) embed.setDescription(`**${periodLabel}**\nلا توجد نقاط XP مسجلة في هذه الفترة.`);
+  embed.setFooter({ text: "نظام اللفل · Leaderboard" });
+  return embed;
+}
+
+export function leaderboardPeriodRow() {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId("level-top:all").setLabel("الشامل").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("level-top:month").setLabel("شهري").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("level-top:week").setLabel("أسبوعي").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("level-top:day").setLabel("يومي").setStyle(ButtonStyle.Secondary)
+  );
 }
 
 export function usageEmbed(command: string, example: string, detail?: string) {

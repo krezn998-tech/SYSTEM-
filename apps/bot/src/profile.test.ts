@@ -36,6 +36,7 @@ describe("member profile embed", () => {
     expect(populated.data.thumbnail?.url).toBe("https://example.com/avatar.png");
     expect(populated.data.fields?.some((field) => field.name === "آخر النشاطات")).toBe(true);
     expect(empty.data.description).toContain("المستوى: **0**");
+    expect(empty.data.description).toContain("باقي **50 XP** لللفل التالي");
     expect(empty.data.fields?.find((field) => field.name === "آخر النشاطات")?.value).toBe("لا يوجد نشاط بعد");
   });
 });

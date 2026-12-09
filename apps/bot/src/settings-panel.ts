@@ -48,6 +48,11 @@ const editableCommands = [
   ["points-remove", "خصم نقاط"],
   ["points-reset", "تصفير نقاط"],
   ["my-points", "عرض نقاطي"],
+  ["profile", "بطاقة إحصائيات العضو"],
+  ["top", "توب شامل"],
+  ["top-month", "توب الشهر"],
+  ["top-day", "توب اليوم"],
+  ["top-week", "توب الأسبوع"],
   ["nickname", "تغيير اللقب"],
   ["role", "إضافة أو إزالة رتبة"],
   ["setting", "لوحة الإعدادات"]
@@ -132,7 +137,10 @@ async function levelsSettingsPanel(store: Store, guildId: string, settings: Guil
     store.getLevelLeaderboard(guildId, "week", 5)
   ]);
   const list = (records: typeof day, field: "dayXp" | "weekXp") =>
-    records.map((record, index) => `**${index + 1}.** <@${record.userId}> · **${record[field]} XP**`).join("\n") || "لا يوجد ترتيب بعد";
+    records.map((record, index) => {
+      const xp = "xp" in record ? record.xp : field === "dayXp" ? record.dayXp : record.weekXp;
+      return `**${index + 1}.** <@${record.userId}> · **${xp} XP**`;
+    }).join("\n") || "لا يوجد ترتيب بعد";
   return {
     embeds: [systemEmbed(
       "🏆 نظام اللفل والتوب",
@@ -142,6 +150,10 @@ async function levelsSettingsPanel(store: Store, guildId: string, settings: Guil
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId("setting:levels:edit-xp").setLabel("نقاط الرسائل والصوت").setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId("setting:levels:edit-message").setLabel("رسالة الترقية").setStyle(ButtonStyle.Secondary)
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:levels:alias-day").setLabel("اختصار Top Day").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:levels:alias-week").setLabel("اختصار Top Week").setStyle(ButtonStyle.Secondary)
       ),
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId("setting:levels:channel").setLabel("روم الترقية").setStyle(ButtonStyle.Secondary),
@@ -259,6 +271,16 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
         new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("voiceXp").setLabel("XP لكل دقيقة بالصوت").setStyle(TextInputStyle.Short).setValue(String(settings.levelSettings.voiceXpPerMinute)).setRequired(true)),
         new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("cooldown").setLabel("انتظار الرسائل بالثواني").setStyle(TextInputStyle.Short).setValue(String(settings.levelSettings.cooldownSeconds)).setRequired(true))
       );
+      await interaction.showModal(modal);
+      return;
+    }
+    if (action === "alias-day" || action === "alias-week") {
+      const command = action === "alias-day" ? "top-day" : "top-week";
+      const label = action === "alias-day" ? "اختصار Top Day" : "اختصار Top Week";
+      const modal = new ModalBuilder().setCustomId(`setting:levels:alias-modal:${command}`).setTitle(label);
+      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder().setCustomId("aliases").setLabel("اختصارات مفصولة بفواصل أو أسطر").setStyle(TextInputStyle.Paragraph).setValue((settings.aliases[command] ?? []).join(", ")).setMaxLength(400).setRequired(false)
+      ));
       await interaction.showModal(modal);
       return;
     }
@@ -850,6 +872,20 @@ export async function handleSettingsModal(interaction: ModalSubmitInteraction, s
     }
     if (!Number.isInteger(cooldown) || cooldown < 0 || cooldown > 3600) throw new Error("مدة الانتظار يجب أن تكون بين 0 و3600 ثانية.");
     settings.levelSettings = { ...settings.levelSettings, messageXpPerMessage: messageXp, voiceXpPerMinute: voiceXp, cooldownSeconds: cooldown };
+    await store.setGuild(settings);
+    await interaction.reply(await levelsSettingsPanel(store, interaction.guild.id, settings));
+    return;
+  }
+  if (interaction.customId.startsWith("setting:levels:alias-modal:")) {
+    const command = interaction.customId.slice("setting:levels:alias-modal:".length);
+    if (command !== "top-day" && command !== "top-week") throw new Error("اختصار اللفل غير صالح.");
+    const aliases = interaction.fields.getTextInputValue("aliases")
+      .split(/[,\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (aliases.some((item) => item.length > 32 || /\s/.test(item))) throw new Error("كل اختصار يجب أن يكون كلمة واحدة وبحد أقصى 32 حرفًا.");
+    if (aliases.length) settings.aliases[command] = [...new Set(aliases)];
+    else delete settings.aliases[command];
     await store.setGuild(settings);
     await interaction.reply(await levelsSettingsPanel(store, interaction.guild.id, settings));
     return;

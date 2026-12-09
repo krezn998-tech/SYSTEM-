@@ -24,7 +24,7 @@ import express from "express";
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { Store } from "./store.js";
-import { profileEmbed, successEmbed, systemEmbed, usageEmbed } from "./embed.js";
+import { leaderboardEmbed, leaderboardPeriodRow, profileEmbed, successEmbed, systemEmbed, usageEmbed } from "./embed.js";
 import { allowed, canModerateMember } from "./permissions.js";
 import { applyMessageXp, awardXp } from "./leveling.js";
 import {
@@ -113,6 +113,8 @@ const commands = [
   new SlashCommandBuilder().setName("points").setDescription("Show the server points leaderboard"),
   new SlashCommandBuilder().setName("profile").setDescription("عرض إحصائيات عضو")
     .addUserOption((option) => option.setName("member").setDescription("العضو؛ اتركه فارغًا لنفسك").setRequired(false)),
+  new SlashCommandBuilder().setName("top").setDescription("لوحة الترتيب كاملة"),
+  new SlashCommandBuilder().setName("top-month").setDescription("عرض ترتيب XP الشهري"),
   new SlashCommandBuilder().setName("top-day").setDescription("عرض ترتيب XP اليوم"),
   new SlashCommandBuilder().setName("top-week").setDescription("عرض ترتيب XP هذا الأسبوع"),
   new SlashCommandBuilder().setName("points-add").setDescription("إضافة نقاط لعضو")
@@ -302,6 +304,22 @@ client.on("interactionCreate", async (interaction: Interaction) => {
           await interaction.editReply(action === "approve"
             ? appliedEditReport(edit.request, before, edit.proposedSettings, refreshFailures)
             : "تم رفض المسودة ولم تتغير الإعدادات.");
+        } else if (interaction.customId.startsWith("level-top:")) {
+          if (!interaction.guild) return;
+          const period = interaction.customId.slice("level-top:".length) as "all" | "month" | "week" | "day";
+          const leaders = await store.getLevelLeaderboard(interaction.guild.id, period, 10);
+          const entries = period === "all"
+            ? leaders.map((leader) => {
+                if (!("xp" in leader)) return null;
+                return { userId: leader.userId, xp: leader.xp, level: Math.floor(Math.sqrt(leader.xp / 50)) };
+              }).filter((entry): entry is { userId: string; xp: number; level: number } => entry !== null)
+            : leaders.map((leader) => {
+                if ("xp" in leader) return null;
+                const xp = period === "day" ? leader.dayXp : period === "week" ? leader.weekXp : leader.monthXp;
+                return { userId: leader.userId, xp, level: Math.floor(Math.sqrt(xp / 50)) };
+              }).filter((entry): entry is { userId: string; xp: number; level: number } => entry !== null);
+          const labels = { all: "الشامل", month: "شهري", week: "أسبوعي", day: "يومي" } as const;
+          await interaction.update({ embeds: [leaderboardEmbed("LEADERBOARD", labels[period], entries)], components: [leaderboardPeriodRow()] });
         } else if (interaction.customId.startsWith("ticket-template:")) {
           await handleTicketTemplateButton(interaction, store);
         } else if (interaction.customId.startsWith("setting:")) {
@@ -368,6 +386,8 @@ client.on("interactionCreate", async (interaction: Interaction) => {
     nickname: "moderation",
     role: "moderation",
     profile: "levels",
+    top: "levels",
+    "top-month": "levels",
     "top-day": "levels",
     "top-week": "levels",
     points: "moderation",
@@ -464,12 +484,24 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         await interaction.reply({ embeds: [systemEmbed("لوحة نقاط السيرفر", lines.join("\n") || "لا توجد نقاط مسجلة بعد.")] });
         break;
       }
+      case "top":
+      case "top-month":
       case "top-day":
       case "top-week": {
-        const period = interaction.commandName === "top-day" ? "day" : "week";
+        const period = interaction.commandName === "top" ? "all" : interaction.commandName === "top-month" ? "month" : interaction.commandName === "top-day" ? "day" : "week";
         const leaders = await store.getLevelLeaderboard(interaction.guild.id, period, 10);
-        const lines = leaders.map((record, index) => `**${index + 1}.** <@${record.userId}> — **${period === "day" ? record.dayXp : record.weekXp} XP**`);
-        await interaction.reply({ embeds: [systemEmbed(period === "day" ? "أفضل أعضاء اليوم" : "أفضل أعضاء الأسبوع", lines.join("\n") || "لا توجد نقاط XP مسجلة في هذه الفترة.")] });
+        const entries = period === "all"
+          ? leaders.map((leader) => {
+              if (!("xp" in leader)) return null;
+              return { userId: leader.userId, xp: leader.xp, level: Math.floor(Math.sqrt(leader.xp / 50)) };
+            }).filter((entry): entry is { userId: string; xp: number; level: number } => entry !== null)
+          : leaders.map((leader) => {
+              if ("xp" in leader) return null;
+              const xp = period === "day" ? leader.dayXp : period === "week" ? leader.weekXp : leader.monthXp;
+              return { userId: leader.userId, xp, level: Math.floor(Math.sqrt(xp / 50)) };
+            }).filter((entry): entry is { userId: string; xp: number; level: number } => entry !== null);
+        const labels = { all: "الشامل", month: "شهري", week: "أسبوعي", day: "يومي" } as const;
+        await interaction.reply({ embeds: [leaderboardEmbed("LEADERBOARD", labels[period], entries)], components: [leaderboardPeriodRow()] });
         break;
       }
       case "points-add":
