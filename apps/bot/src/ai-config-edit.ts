@@ -12,6 +12,8 @@ const editableKeys = new Set([
   "commandPoints",
   "logChannelId",
   "welcomeChannelId",
+  "levelUpChannelId",
+  "levelUpMessage",
   "ticketTemplates",
   "levelRewards",
   "levelSettings",
@@ -24,8 +26,9 @@ export async function makeSettingsEdit(current: GuildSettings, request: string, 
     `Convert the request into a JSON patch for this Discord server's settings only (guild ID: ${current.guildId}).`,
     "Apply changes only to this server. Never modify bot source code or settings for any other server.",
     "Never return source code, shell commands, extra keys, or markdown.",
-    "Allowed keys: modules, prefixes, aliases, commandRoles, logChannelId, welcomeChannelId, ticketTemplates, levelRewards, levelSettings, embeds.",
+    "Allowed keys: modules, prefixes, aliases, commandRoles, logChannelId, welcomeChannelId, levelUpChannelId, levelUpMessage, ticketTemplates, levelRewards, levelSettings, embeds.",
     "For ticketTemplates, return only existing templates identified by id, and only change name, welcomeMessage, panelMessage, buttonLabel, buttonStyle, or existing catalog item names. Never change ids, roles, channels, or add/remove templates/catalog items.",
+    "levelSettings may change cooldownSeconds, minXp, maxXp, messageXpPerMessage, and voiceXpPerMinute only.",
     "Return an object containing only settings that need to change.",
     `Current settings: ${JSON.stringify(currentSettings)}`,
     `Owner request: ${request}`
@@ -105,6 +108,12 @@ export function validateSettingsPatch(value: unknown, current?: GuildSettings): 
   for (const key of ["logChannelId", "welcomeChannelId"] as const) {
     if (patch[key] !== undefined && patch[key] !== null && typeof patch[key] !== "string") throw new Error(`قيمة ${key} الناتجة غير صالحة.`);
   }
+  if (patch.levelUpChannelId !== undefined && patch.levelUpChannelId !== null && typeof patch.levelUpChannelId !== "string") {
+    throw new Error("قناة الترقية الناتجة غير صالحة.");
+  }
+  if (patch.levelUpMessage !== undefined && (typeof patch.levelUpMessage !== "string" || patch.levelUpMessage.length < 1 || patch.levelUpMessage.length > 1800)) {
+    throw new Error("رسالة الترقية الناتجة غير صالحة.");
+  }
   if (patch.ticketTemplates !== undefined) {
     if (!current) throw new Error("تعذر التحقق من قوالب التكت دون الإعدادات الحالية.");
     patch.ticketTemplates = mergeTicketTemplateChanges(patch.ticketTemplates, current.ticketTemplates);
@@ -115,9 +124,14 @@ export function validateSettingsPatch(value: unknown, current?: GuildSettings): 
   if (patch.levelSettings !== undefined) {
     const levelSettings = patch.levelSettings;
     if (!isRecord(levelSettings)) throw new Error("إعدادات XP الناتجة غير صالحة.");
-    const { cooldownSeconds, minXp, maxXp } = levelSettings;
+    const { cooldownSeconds, minXp, maxXp, messageXpPerMessage, voiceXpPerMinute } = levelSettings;
     if (![cooldownSeconds, minXp, maxXp].every((item) => typeof item === "number" && Number.isInteger(item) && item >= 1 && item <= 3600) || Number(minXp) > Number(maxXp)) {
       throw new Error("مدى إعدادات XP الناتجة غير صالح.");
+    }
+    for (const [name, value] of [["messageXpPerMessage", messageXpPerMessage], ["voiceXpPerMinute", voiceXpPerMinute]] as const) {
+      if (value !== undefined && (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 10000)) {
+        throw new Error(`قيمة ${name} الناتجة غير صالحة.`);
+      }
     }
   }
   if (patch.embeds !== undefined) {

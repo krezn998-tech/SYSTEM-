@@ -126,6 +126,37 @@ async function pointsSettingsPanel(store: Store, guildId: string, settings: Guil
   };
 }
 
+async function levelsSettingsPanel(store: Store, guildId: string, settings: GuildSettings) {
+  const [day, week] = await Promise.all([
+    store.getLevelLeaderboard(guildId, "day", 5),
+    store.getLevelLeaderboard(guildId, "week", 5)
+  ]);
+  const list = (records: typeof day, field: "dayXp" | "weekXp") =>
+    records.map((record, index) => `**${index + 1}.** <@${record.userId}> · **${record[field]} XP**`).join("\n") || "لا يوجد ترتيب بعد";
+  return {
+    embeds: [systemEmbed(
+      "🏆 نظام اللفل والتوب",
+      `**الحالة:** ${settings.modules.levels ? "مفعّل" : "متوقف"}\n**XP الرسالة:** ${settings.levelSettings.messageXpPerMessage} · **XP الدقيقة الصوتية:** ${settings.levelSettings.voiceXpPerMinute} · **الانتظار:** ${settings.levelSettings.cooldownSeconds} ثانية\n**قناة الترقية:** ${settings.levelUpChannelId ? `<#${settings.levelUpChannelId}>` : "نفس قناة الحدث"}\n**رسالة الترقية:** ${settings.levelUpMessage}\n**المتغيرات:** \`{user}\` · \`{username}\` · \`{level}\` · \`{xp}\`\n\n**Top Day**\n${list(day, "dayXp")}\n\n**Top Week**\n${list(week, "weekXp")}`
+    )],
+    components: [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:levels:edit-xp").setLabel("نقاط الرسائل والصوت").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId("setting:levels:edit-message").setLabel("رسالة الترقية").setStyle(ButtonStyle.Secondary)
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:levels:channel").setLabel("روم الترقية").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:levels:preview").setLabel("معاينة الترقية").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId("setting:levels:reset-day").setLabel("تصفير Top Day").setStyle(ButtonStyle.Danger)
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId("setting:levels:reset-week").setLabel("تصفير Top Week").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId("setting:module:levels").setLabel(settings.modules.levels ? "تعطيل النظام" : "تفعيل النظام").setStyle(settings.modules.levels ? ButtonStyle.Secondary : ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("setting:home").setLabel("رجوع للإعدادات").setStyle(ButtonStyle.Secondary)
+      )
+    ]
+  };
+}
+
 export function settingsDashboard(settings: GuildSettings) {
   return {
     embeds: [settingsEmbed(settings)],
@@ -140,6 +171,7 @@ export function settingsDashboard(settings: GuildSettings) {
             { label: "الأنظمة", value: "modules", description: "فعّل أو أوقف أنظمة البوت", emoji: "⚙️" },
             { label: "التكتات", value: "tickets", description: "القوالب والاستلام والصلاحيات", emoji: "🎫" },
             { label: "النقاط", value: "points", description: "لوحة النقاط وإعداد مكافآت الأوامر", emoji: "⭐" },
+            { label: "نظام اللفل والتوب", value: "levels", description: "XP الرسائل والصوت والترقيات والترتيب", emoji: "🏆" },
             { label: "الرسائل والترحيب", value: "messages", description: "عدّل رسالة الترحيب وشكلها", emoji: "💬" },
             { label: "القنوات والسجلات", value: "channels", description: "حدد قنوات السجلات والترحيب", emoji: "📋" },
             { label: "الذكاء الاصطناعي", value: "ai", description: "مسودات إعدادات بموافقة المالك", emoji: "✨" }
@@ -213,6 +245,62 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
     }
     await interaction.update(await pointsSettingsPanel(store, interaction.guild.id, settings));
     return;
+  }
+  if (interaction.customId.startsWith("setting:levels:")) {
+    if (!(await canManageSettings(interaction.guild, interaction.user.id, settings))) {
+      await interaction.reply({ content: "إعداد نظام اللفل متاح لإدارة السيرفر فقط.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const action = interaction.customId.slice("setting:levels:".length);
+    if (action === "edit-xp") {
+      const modal = new ModalBuilder().setCustomId("setting:levels:xp-modal").setTitle("نقاط اللفل والانتظار");
+      modal.addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("messageXp").setLabel("XP لكل رسالة").setStyle(TextInputStyle.Short).setValue(String(settings.levelSettings.messageXpPerMessage)).setRequired(true)),
+        new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("voiceXp").setLabel("XP لكل دقيقة بالصوت").setStyle(TextInputStyle.Short).setValue(String(settings.levelSettings.voiceXpPerMinute)).setRequired(true)),
+        new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId("cooldown").setLabel("انتظار الرسائل بالثواني").setStyle(TextInputStyle.Short).setValue(String(settings.levelSettings.cooldownSeconds)).setRequired(true))
+      );
+      await interaction.showModal(modal);
+      return;
+    }
+    if (action === "edit-message") {
+      const modal = new ModalBuilder().setCustomId("setting:levels:message-modal").setTitle("رسالة الترقية");
+      modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder().setCustomId("message").setLabel("استخدم {user} {username} {level} {xp}").setStyle(TextInputStyle.Paragraph).setValue(settings.levelUpMessage).setMaxLength(1800).setRequired(true)
+      ));
+      await interaction.showModal(modal);
+      return;
+    }
+    if (action === "channel") {
+      await interaction.update({
+        embeds: [systemEmbed("روم الترقية", "اختر روم إرسال الترقيات، أو أزل الاختيار لتُرسل في نفس روم الحدث." )],
+        components: [
+          new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+            new ChannelSelectMenuBuilder().setCustomId("setting:channel-select:level-up").setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(0).setMaxValues(1)
+          ),
+          new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("setting:levels:home").setLabel("العودة لنظام اللفل").setStyle(ButtonStyle.Secondary))
+        ]
+      });
+      return;
+    }
+    if (action === "home") {
+      await interaction.update(await levelsSettingsPanel(store, interaction.guild.id, settings));
+      return;
+    }
+    if (action === "preview") {
+      const sample = settings.levelUpMessage
+        .replaceAll("{user}", `<@${interaction.user.id}>`)
+        .replaceAll("{username}", interaction.user.username)
+        .replaceAll("{level}", "5")
+        .replaceAll("{xp}", "250");
+      await interaction.reply({ embeds: [systemEmbed("معاينة الترقية · المستوى 5", sample)], flags: MessageFlags.Ephemeral, allowedMentions: { users: [interaction.user.id] } });
+      return;
+    }
+    if (action === "reset-day" || action === "reset-week") {
+      const period = action === "reset-day" ? "day" : "week";
+      await store.resetLevelPeriod(interaction.guild.id, period);
+      await interaction.update(await levelsSettingsPanel(store, interaction.guild.id, settings));
+      return;
+    }
   }
   if (interaction.customId === "setting:ticket-claim-roles") {
     await interaction.update({
@@ -304,6 +392,10 @@ export async function handleSettingsButton(interaction: ButtonInteraction, store
     if (!(key in settings.modules)) throw new Error("النظام غير صالح.");
     settings.modules[key] = !settings.modules[key];
     await store.setGuild(settings);
+    if (key === "levels") {
+      await interaction.update(await levelsSettingsPanel(store, interaction.guild.id, settings));
+      return;
+    }
     await interaction.update({
       embeds: [systemEmbed("أنظمة البوت", "اختر النظام لتشغيله أو إيقافه. اللون الأخضر يعني أن النظام مفعّل.")],
       components: moduleControls(settings)
@@ -481,6 +573,10 @@ export async function handleSettingsSelect(interaction: StringSelectMenuInteract
       await interaction.update(await pointsSettingsPanel(store, interaction.guild.id, settings));
       return;
     }
+    if (section === "levels") {
+      await interaction.update(await levelsSettingsPanel(store, interaction.guild.id, settings));
+      return;
+    }
     if (section === "messages") {
       const welcome = settings.embeds.welcome ?? { title: "مرحبًا بك", description: "أهلًا {user} في {server}!", color: "#5865f2" };
       const modal = new ModalBuilder().setCustomId("setting:welcome").setTitle("تعديل رسالة الترحيب");
@@ -602,9 +698,14 @@ export async function handleSettingsChannelSelect(interaction: ChannelSelectMenu
   } else if (type === "welcome") {
     if (channelId) settings.welcomeChannelId = channelId;
     else delete settings.welcomeChannelId;
+  } else if (type === "level-up") {
+    if (channelId) settings.levelUpChannelId = channelId;
+    else delete settings.levelUpChannelId;
   } else throw new Error("نوع القناة غير صالح.");
   await store.setGuild(settings);
-  await interaction.update(settingsChannelsPanel(settings));
+  await interaction.update(type === "level-up"
+    ? await levelsSettingsPanel(store, interaction.guild.id, settings)
+    : settingsChannelsPanel(settings));
 }
 
 export async function handleSettingsRoleSelect(interaction: RoleSelectMenuInteraction, store: Store) {
@@ -738,6 +839,27 @@ export async function handleSettingsModal(interaction: ModalSubmitInteraction, s
   }
   if (!(await canManageSettings(interaction.guild, interaction.user.id, settings))) {
     await interaction.reply({ content: "تعديل الإعدادات متاح لإدارة السيرفر فقط.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  if (interaction.customId === "setting:levels:xp-modal") {
+    const messageXp = Number(interaction.fields.getTextInputValue("messageXp"));
+    const voiceXp = Number(interaction.fields.getTextInputValue("voiceXp"));
+    const cooldown = Number(interaction.fields.getTextInputValue("cooldown"));
+    if (![messageXp, voiceXp].every((value) => Number.isInteger(value) && value >= 0 && value <= 10000)) {
+      throw new Error("XP الرسائل والصوت يجب أن تكون أعدادًا صحيحة بين 0 و10000.");
+    }
+    if (!Number.isInteger(cooldown) || cooldown < 0 || cooldown > 3600) throw new Error("مدة الانتظار يجب أن تكون بين 0 و3600 ثانية.");
+    settings.levelSettings = { ...settings.levelSettings, messageXpPerMessage: messageXp, voiceXpPerMinute: voiceXp, cooldownSeconds: cooldown };
+    await store.setGuild(settings);
+    await interaction.reply(await levelsSettingsPanel(store, interaction.guild.id, settings));
+    return;
+  }
+  if (interaction.customId === "setting:levels:message-modal") {
+    const message = interaction.fields.getTextInputValue("message").trim();
+    if (!message || message.length > 1800) throw new Error("رسالة الترقية مطلوبة وبحد أقصى 1800 حرف.");
+    settings.levelUpMessage = message;
+    await store.setGuild(settings);
+    await interaction.reply(await levelsSettingsPanel(store, interaction.guild.id, settings));
     return;
   }
   if (interaction.customId === "setting:ticket-claim-config") {

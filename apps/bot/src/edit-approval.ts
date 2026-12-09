@@ -19,7 +19,7 @@ export function proposalButtons(id: string) {
 
 export function proposalMessage(request: string, before: GuildSettings, after: GuildSettings) {
   const fields: Array<keyof GuildSettings> = [
-    "modules", "prefixes", "aliases", "commandRoles", "commandPoints", "logChannelId", "welcomeChannelId", "ticketTemplates",
+    "modules", "prefixes", "aliases", "commandRoles", "commandPoints", "logChannelId", "welcomeChannelId", "levelUpChannelId", "levelUpMessage", "ticketTemplates",
     "ticketClaimKeyword", "ticketClaimRoleIds", "ticketOwnerRoleIds", "ticketHelpRoleIds", "ticketAllowedAfterClaimRoleIds", "ticketCounter",
     "levelSettings", "levelRewards", "embeds"
   ];
@@ -36,6 +36,8 @@ export function proposalMessage(request: string, before: GuildSettings, after: G
     ticketStaffRoleIds: "رتب فريق التكت",
     logChannelId: "قناة السجلات",
     welcomeChannelId: "قناة الترحيب",
+    levelUpChannelId: "قناة الترقية",
+    levelUpMessage: "رسالة الترقية",
     levelRewards: "مكافآت المستويات",
     levelXp: "خبرة الأعضاء",
     levelSettings: "إعدادات الخبرة",
@@ -62,7 +64,7 @@ export function proposalMessage(request: string, before: GuildSettings, after: G
 
 export function summarizeChangedFields(before: GuildSettings, after: GuildSettings) {
   const fields: Array<keyof GuildSettings> = [
-    "modules", "prefixes", "aliases", "commandRoles", "commandPoints", "logChannelId", "welcomeChannelId", "ticketTemplates",
+    "modules", "prefixes", "aliases", "commandRoles", "commandPoints", "logChannelId", "welcomeChannelId", "levelUpChannelId", "levelUpMessage", "ticketTemplates",
     "ticketClaimKeyword", "ticketClaimRoleIds", "ticketOwnerRoleIds", "ticketHelpRoleIds", "ticketAllowedAfterClaimRoleIds", "ticketCounter",
     "levelSettings", "levelRewards", "embeds"
   ];
@@ -78,6 +80,8 @@ export function summarizeChangedFields(before: GuildSettings, after: GuildSettin
     ticketStaffRoleIds: "رتب فريق التكت",
     logChannelId: "قناة السجلات",
     welcomeChannelId: "قناة الترحيب",
+    levelUpChannelId: "قناة الترقية",
+    levelUpMessage: "رسالة الترقية",
     levelRewards: "مكافآت المستويات",
     levelXp: "خبرة الأعضاء",
     levelSettings: "إعدادات الخبرة",

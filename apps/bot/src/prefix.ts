@@ -8,11 +8,11 @@ import {
   type Message
 } from "discord.js";
 import { allowed, canModerateMember } from "./permissions.js";
-import { systemEmbed, usageEmbed } from "./embed.js";
+import { profileEmbed, systemEmbed, usageEmbed } from "./embed.js";
 import { logGuildEvent } from "./logging.js";
 import type { Store } from "./store.js";
 import { closeTicketChannel } from "./tickets.js";
-import { changeMemberRole, findRolesByName, normalizeRoleName } from "./roles.js";
+import { changeMemberRole, findRolesByName, normalizeRoleName, toggleMemberRole } from "./roles.js";
 
 export async function handlePrefixMessage(client: Client, store: Store, message: Message) {
   if (!message.guild || message.author.bot) return;
@@ -29,6 +29,12 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
     "اظهار": "unhide",
     "إظهار": "unhide",
     "نقاط": "points",
+    "بطاقة": "profile",
+    "بروفايل": "profile",
+    "إحصائيات": "profile",
+    "توب-يومي": "top-day",
+    "توب-اسبوعي": "top-week",
+    "توب-أسبوعي": "top-week",
     "نقاط-اضافة": "points-add",
     "نقاط-خصم": "points-remove",
     "تصفير-نقاط": "points-reset",
@@ -96,6 +102,7 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
         embeds: [systemEmbed("الأوامر المتاحة", [
           "`/ban` و`/kick` و`/timeout` لإدارة الأعضاء",
           "`/untimeout` أو `+untimeout @member` لفك التايم، و`/my-points` أو `+نقاطي` لعرض نقاطك في القناة",
+          "`/profile` أو `+بطاقة` لعرض إحصائيات العضو",
           "`/setting` ← التكتات لإدارة القوالب",
           "`/points` لعرض نقاط السيرفر",
           "`/hide` و`/unhide` لإخفاء القناة أو إظهارها",
@@ -112,9 +119,53 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
       await message.reply({ embeds: [systemEmbed("لوحة نقاط السيرفر", lines.join("\n") || "لا توجد نقاط مسجلة بعد.")] });
       return;
     }
+    case "profile": {
+      const target = mentioned ?? message.member ?? await message.guild.members.fetch(message.author.id);
+      const [xp, rankData, points, warningsReceived, warningsSent, warnings] = await Promise.all([
+        store.getXp(message.guild.id, target.id),
+        store.getRank(message.guild.id, target.id),
+        store.getPoints(message.guild.id, target.id),
+        store.getWarningCount(message.guild.id, target.id, false),
+        store.getWarningCount(message.guild.id, target.id, true),
+        store.getWarnings(message.guild.id, target.id)
+      ]);
+      let openTickets = 0;
+      let receivedTickets = 0;
+      for (const channel of message.guild.channels.cache.values()) {
+        if (!("topic" in channel) || !channel.topic) continue;
+        if (channel.topic.includes(`ticket-owner:${target.id}`) && !channel.topic.includes("ticket-closed:true")) openTickets++;
+        if (channel.topic.includes(`ticket-claimed:${target.id}`)) receivedTickets++;
+      }
+      const latest = warnings[0];
+      const latestActivity = latest
+        ? `تحذير · <@${latest.moderatorId}> · <t:${Math.floor(new Date(latest.at).getTime() / 1000)}:R>${latest.reason ? `\n${latest.reason}` : ""}`
+        : undefined;
+      await message.reply({
+        embeds: [profileEmbed(target, {
+          xp,
+          level: Math.floor(Math.sqrt(xp / 50)),
+          rank: rankData.rank,
+          points,
+          warningsReceived,
+          warningsSent,
+          openTickets,
+          receivedTickets,
+          latestActivity
+        })]
+      });
+      return;
+    }
     case "my-points": {
       const points = await store.getPoints(message.guild.id, message.author.id);
       await message.reply({ embeds: [systemEmbed("نقاطك", `لديك **${points}** نقطة في هذا السيرفر.`)] });
+      return;
+    }
+    case "top-day":
+    case "top-week": {
+      const period = command === "top-day" ? "day" : "week";
+      const leaders = await store.getLevelLeaderboard(message.guild.id, period, 10);
+      const lines = leaders.map((record, index) => `**${index + 1}.** <@${record.userId}> · **${period === "day" ? record.dayXp : record.weekXp} XP**`);
+      await message.reply({ embeds: [systemEmbed(period === "day" ? "أفضل أعضاء اليوم" : "أفضل أعضاء الأسبوع", lines.join("\n") || "لا يوجد ترتيب مسجل حتى الآن.")] });
       return;
     }
     case "close-ticket": {
@@ -267,7 +318,9 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
         const normalized = normalizeRoleName(item);
         return addActions.has(normalized) || removeActions.has(normalized);
       });
-      const normalizedAction = actionToken && addActions.has(normalizeRoleName(actionToken)) ? "add" : "remove";
+      let normalizedAction: "add" | "remove" | undefined =
+        actionToken && addActions.has(normalizeRoleName(actionToken)) ? "add" :
+        actionToken && removeActions.has(normalizeRoleName(actionToken)) ? "remove" : undefined;
       let role = message.mentions.roles.first();
       if (!role) {
         const roleName = args
@@ -277,7 +330,10 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
           .trim();
         if (roleName) {
           const fetchedRoles = await message.guild.roles.fetch();
-          const matches = findRolesByName((fetchedRoles ?? message.guild.roles.cache).values(), roleName);
+          const roleIdMatch = /^\d{17,20}$/.test(roleName) ? fetchedRoles?.get(roleName) : undefined;
+          const matches = roleIdMatch
+            ? [roleIdMatch]
+            : findRolesByName((fetchedRoles ?? message.guild.roles.cache).values(), roleName);
           if (matches.length > 1) {
             await message.reply({
               embeds: [usageEmbed(
@@ -291,17 +347,21 @@ export async function handlePrefixMessage(client: Client, store: Store, message:
           role = matches[0];
         }
       }
-      if (!mentioned || !role || !actionToken) {
+      if (!mentioned || !role) {
         await message.reply({
           embeds: [usageEmbed(
             `${prefix}role`,
-            `${prefix}role @عضو add اسم الرتبة`,
-            `للإزالة: \`${prefix}role @عضو remove اسم الرتبة\` — ويمكنك منشن الرتبة بدل كتابة اسمها.`
+            `${prefix}role @عضو اسم الرتبة`,
+            `يدعم المنشن، الاسم، أو الـ ID. يضيف الرتبة إذا كانت غير موجودة ويزيلها إذا كانت موجودة؛ كلمات add/remove اختيارية.`
           )]
         });
         return;
       }
-      await changeMemberRole(member, mentioned, role, normalizedAction);
+      if (normalizedAction) {
+        await changeMemberRole(member, mentioned, role, normalizedAction);
+      } else {
+        normalizedAction = await toggleMemberRole(member, mentioned, role);
+      }
       await logGuildEvent(message.guild, store, normalizedAction === "add" ? "إضافة رتبة" : "إزالة رتبة", `العضو: <@${mentioned.id}>\nالرتبة: <@&${role.id}>\nالمنفذ: ${message.author}`);
       await message.reply({ embeds: [systemEmbed(normalizedAction === "add" ? "تمت إضافة الرتبة" : "تمت إزالة الرتبة", `<@${mentioned.id}> · <@&${role.id}>`)] });
       return;

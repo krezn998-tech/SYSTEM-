@@ -17,6 +17,16 @@ export function findRolesByName(roles: Iterable<Role>, name: string) {
   return [...roles].filter((role) => normalizeRoleName(role.name) === normalizedName);
 }
 
+export async function toggleMemberRole(
+  actor: GuildMember,
+  target: GuildMember,
+  role: Role
+) {
+  const action = target.roles.cache.has(role.id) ? "remove" : "add";
+  await changeMemberRole(actor, target, role, action);
+  return action;
+}
+
 export async function changeMemberRole(
   actor: GuildMember,
   target: GuildMember,

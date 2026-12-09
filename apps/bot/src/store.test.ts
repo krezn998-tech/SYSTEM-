@@ -63,6 +63,22 @@ describe("Store", () => {
     expect(await store.getRank("other-guild", "first")).toEqual({ xp: 0, rank: 0 });
   });
 
+  it("tracks daily and weekly XP leaderboards independently and resets one period at a time", async () => {
+    const store = new Store();
+    await store.addXp("guild", "first", 10);
+    await store.addXp("guild", "second", 20);
+
+    expect((await store.getLevelLeaderboard("guild", "day")).map(({ userId, dayXp }) => [userId, dayXp]))
+      .toEqual([["second", 20], ["first", 10]]);
+    expect((await store.getLevelLeaderboard("guild", "week")).map(({ userId, weekXp }) => [userId, weekXp]))
+      .toEqual([["second", 20], ["first", 10]]);
+
+    await store.resetLevelPeriod("guild", "day");
+    expect(await store.getLevelLeaderboard("guild", "day")).toEqual([]);
+    expect((await store.getLevelLeaderboard("guild", "week")).map(({ userId, weekXp }) => [userId, weekXp]))
+      .toEqual([["second", 20], ["first", 10]]);
+  });
+
   it("tracks guild-local points and returns a ranked leaderboard", async () => {
     const store = new Store();
     await store.addPoints("guild", "first", 1);

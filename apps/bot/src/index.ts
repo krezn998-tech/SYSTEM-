@@ -24,7 +24,7 @@ import express from "express";
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { Store } from "./store.js";
-import { successEmbed, systemEmbed, usageEmbed } from "./embed.js";
+import { profileEmbed, successEmbed, systemEmbed, usageEmbed } from "./embed.js";
 import { allowed, canModerateMember } from "./permissions.js";
 import { applyMessageXp, awardXp } from "./leveling.js";
 import {
@@ -45,7 +45,7 @@ import {
 import { makeSettingsEdit, rollbackSettings } from "./ai-config-edit.js";
 import { appliedEditReport, createPendingEdit, processEditDecision, proposalButtons, proposalMessage } from "./edit-approval.js";
 import { logGuildEvent } from "./logging.js";
-import { changeMemberRole } from "./roles.js";
+import { changeMemberRole, toggleMemberRole } from "./roles.js";
 import { handlePrefixMessage } from "./prefix.js";
 import {
   handleSettingsButton,
@@ -111,6 +111,10 @@ const commands = [
     .addAttachmentOption((option) => option.setName("image").setDescription("صورة تصميم أو فكرة تود تطبيقها").setRequired(false)),
   new SlashCommandBuilder().setName("setting").setDescription("Open the interactive server settings dashboard"),
   new SlashCommandBuilder().setName("points").setDescription("Show the server points leaderboard"),
+  new SlashCommandBuilder().setName("profile").setDescription("عرض إحصائيات عضو")
+    .addUserOption((option) => option.setName("member").setDescription("العضو؛ اتركه فارغًا لنفسك").setRequired(false)),
+  new SlashCommandBuilder().setName("top-day").setDescription("عرض ترتيب XP اليوم"),
+  new SlashCommandBuilder().setName("top-week").setDescription("عرض ترتيب XP هذا الأسبوع"),
   new SlashCommandBuilder().setName("points-add").setDescription("إضافة نقاط لعضو")
     .addUserOption((option) => option.setName("member").setDescription("العضو").setRequired(true))
     .addIntegerOption((option) => option.setName("amount").setDescription("عدد النقاط").setRequired(true).setMinValue(1)),
@@ -143,8 +147,8 @@ const commands = [
     .addStringOption((option) => option.setName("reason").setDescription("Reason").setRequired(true)),
   new SlashCommandBuilder().setName("warnings").setDescription("List a member's warnings")
     .addUserOption((option) => option.setName("member").setDescription("Member")),
-  new SlashCommandBuilder().setName("role").setDescription("إضافة رتبة أو إزالتها")
-    .addStringOption((option) => option.setName("action").setDescription("الإجراء").setRequired(true).addChoices({ name: "إضافة", value: "add" }, { name: "إزالة", value: "remove" }))
+  new SlashCommandBuilder().setName("role").setDescription("تبديل رتبة عضو: يعطى من لا يملكها ويزال ممن يملكها")
+    .addStringOption((option) => option.setName("action").setDescription("اختياري: إضافة أو إزالة صريحة").setRequired(false).addChoices({ name: "إضافة", value: "add" }, { name: "إزالة", value: "remove" }))
     .addUserOption((option) => option.setName("member").setDescription("العضو").setRequired(true))
     .addRoleOption((option) => option.setName("role").setDescription("الرتبة").setRequired(true)),
   new SlashCommandBuilder().setName("lock").setDescription("Lock this text channel"),
@@ -190,10 +194,14 @@ client.on("voiceStateUpdate", (before, after) => {
   }
   if (!before.channelId && after.channelId) {
     const timer = setInterval(() => {
-      void awardXp(client, store, member.guild.id, member.id, 5).catch((error: unknown) => {
+      void (async () => {
+        const settings = await store.getGuild(member.guild.id);
+        if (!settings.modules.levels || settings.levelSettings.voiceXpPerMinute <= 0 || !member.voice.channelId) return;
+        await awardXp(client, store, member.guild.id, member.id, settings.levelSettings.voiceXpPerMinute, member.voice.channelId);
+      })().catch((error: unknown) => {
         console.error("Failed to add voice XP:", error);
       });
-    }, 5 * 60_000);
+    }, 60_000);
     voiceXpTimers.set(key, timer);
   }
 });
@@ -409,10 +417,56 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         }
         break;
       }
+      case "profile": {
+        const targetUser = interaction.options.getUser("member") ?? interaction.user;
+        const target = await interaction.guild.members.fetch(targetUser.id);
+        const [xp, rankData, points, warningsReceived, warningsSent, warnings] = await Promise.all([
+          store.getXp(interaction.guild.id, target.id),
+          store.getRank(interaction.guild.id, target.id),
+          store.getPoints(interaction.guild.id, target.id),
+          store.getWarningCount(interaction.guild.id, target.id, false),
+          store.getWarningCount(interaction.guild.id, target.id, true),
+          store.getWarnings(interaction.guild.id, target.id)
+        ]);
+        const level = Math.floor(Math.sqrt(xp / 50));
+        let openTickets = 0;
+        let receivedTickets = 0;
+        for (const channel of interaction.guild.channels.cache.values()) {
+          if (!("topic" in channel) || !channel.topic) continue;
+          if (channel.topic.includes(`ticket-owner:${target.id}`) && !channel.topic.includes("ticket-closed:true")) openTickets++;
+          if (channel.topic.includes(`ticket-claimed:${target.id}`)) receivedTickets++;
+        }
+        const latest = warnings[0];
+        const latestActivity = latest
+          ? `تحذير · <@${latest.moderatorId}> · <t:${Math.floor(new Date(latest.at).getTime() / 1000)}:R>${latest.reason ? `\n${latest.reason}` : ""}`
+          : undefined;
+        await interaction.reply({
+          embeds: [profileEmbed(target, {
+            xp,
+            level,
+            rank: rankData.rank,
+            points,
+            warningsReceived,
+            warningsSent,
+            openTickets,
+            receivedTickets,
+            latestActivity
+          })]
+        });
+        break;
+      }
       case "points": {
         const leaderboard = await store.getPointLeaderboard(interaction.guild.id, 10);
         const lines = leaderboard.map((record, index) => `**${index + 1}.** <@${record.userId}> — **${record.points}** نقطة`);
         await interaction.reply({ embeds: [systemEmbed("لوحة نقاط السيرفر", lines.join("\n") || "لا توجد نقاط مسجلة بعد.")] });
+        break;
+      }
+      case "top-day":
+      case "top-week": {
+        const period = interaction.commandName === "top-day" ? "day" : "week";
+        const leaders = await store.getLevelLeaderboard(interaction.guild.id, period, 10);
+        const lines = leaders.map((record, index) => `**${index + 1}.** <@${record.userId}> — **${period === "day" ? record.dayXp : record.weekXp} XP**`);
+        await interaction.reply({ embeds: [systemEmbed(period === "day" ? "أفضل أعضاء اليوم" : "أفضل أعضاء الأسبوع", lines.join("\n") || "لا توجد نقاط XP مسجلة في هذه الفترة.")] });
         break;
       }
       case "points-add":
@@ -518,13 +572,14 @@ client.on("interactionCreate", async (interaction: Interaction) => {
         break;
       }
       case "role": {
-        const action = interaction.options.getString("action", true) as "add" | "remove";
+        const requestedAction = interaction.options.getString("action") as "add" | "remove" | null;
         const target = await interaction.guild.members.fetch(interaction.options.getUser("member", true).id);
         const role = interaction.options.getRole("role", true);
         if (!("id" in role) || !("guild" in role)) throw new Error("الرتبة غير صالحة.");
         const resolvedRole = await interaction.guild.roles.fetch(role.id);
         if (!resolvedRole) throw new Error("تعذر العثور على الرتبة.");
-        await changeMemberRole(member, target, resolvedRole, action);
+        const action = requestedAction ?? await toggleMemberRole(member, target, resolvedRole);
+        if (requestedAction) await changeMemberRole(member, target, resolvedRole, requestedAction);
         await logGuildEvent(interaction.guild, store, action === "add" ? "إضافة رتبة" : "إزالة رتبة", `العضو: <@${target.id}>\nالرتبة: <@&${resolvedRole.id}>\nالمنفذ: ${interaction.user}`);
         await interaction.reply({ embeds: [systemEmbed(action === "add" ? "تمت إضافة الرتبة" : "تمت إزالة الرتبة", `<@${target.id}> · <@&${resolvedRole.id}>`)] });
         break;
@@ -620,17 +675,31 @@ app.put("/api/guilds/:guildId", async (req, res) => {
     if (!levelSettings || typeof levelSettings !== "object" || Array.isArray(levelSettings)) {
       return res.status(400).json({ error: "Invalid levelSettings." });
     }
-    const { cooldownSeconds, minXp, maxXp } = levelSettings;
+    const cooldownSeconds = levelSettings.cooldownSeconds;
+    const minXp = levelSettings.minXp;
+    const maxXp = levelSettings.maxXp;
+    const messageXpPerMessage = levelSettings.messageXpPerMessage ?? settings.levelSettings.messageXpPerMessage;
+    const voiceXpPerMinute = levelSettings.voiceXpPerMinute ?? settings.levelSettings.voiceXpPerMinute;
     if (![cooldownSeconds, minXp, maxXp].every((value) => Number.isInteger(value) && value >= 1 && value <= 3600) || minXp > maxXp) {
       return res.status(400).json({ error: "Level settings must use positive integer values with minXp <= maxXp." });
     }
-    settings.levelSettings = { cooldownSeconds, minXp, maxXp };
+    if (
+      !Number.isInteger(messageXpPerMessage) || messageXpPerMessage < 0 || messageXpPerMessage > 10000 ||
+      !Number.isInteger(voiceXpPerMinute) || voiceXpPerMinute < 0 || voiceXpPerMinute > 10000
+    ) return res.status(400).json({ error: "Message and voice XP must be integers between 0 and 10000." });
+    settings.levelSettings = { ...settings.levelSettings, cooldownSeconds, minXp, maxXp, messageXpPerMessage, voiceXpPerMinute };
   }
-  for (const key of ["logChannelId", "welcomeChannelId"] as const) {
+  for (const key of ["logChannelId", "welcomeChannelId", "levelUpChannelId"] as const) {
     if (req.body[key] !== undefined) {
       if (typeof req.body[key] !== "string" && req.body[key] !== null) return res.status(400).json({ error: `Invalid ${key}.` });
       settings[key] = req.body[key] || undefined;
     }
+  }
+  if (req.body.levelUpMessage !== undefined) {
+    if (typeof req.body.levelUpMessage !== "string" || req.body.levelUpMessage.length < 1 || req.body.levelUpMessage.length > 1800) {
+      return res.status(400).json({ error: "levelUpMessage must be a non-empty string of at most 1800 characters." });
+    }
+    settings.levelUpMessage = req.body.levelUpMessage;
   }
   for (const key of ["ticketClaimLabel", "ticketCloseLabel"] as const) {
     if (req.body[key] !== undefined) {

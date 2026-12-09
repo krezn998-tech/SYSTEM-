@@ -15,9 +15,17 @@ export interface GuildSettings {
   ticketStaffRoleIds: string[];
   logChannelId?: string;
   welcomeChannelId?: string;
+  levelUpChannelId?: string;
+  levelUpMessage: string;
   levelRewards: Record<string, string>;
   levelXp: Record<string, number>;
-  levelSettings: { cooldownSeconds: number; minXp: number; maxXp: number };
+  levelSettings: {
+    cooldownSeconds: number;
+    minXp: number;
+    maxXp: number;
+    messageXpPerMessage: number;
+    voiceXpPerMinute: number;
+  };
   commandUsagePoints: number;
   commandPoints: Record<string, number>;
   ticketClaimPoints: number;
@@ -62,6 +70,15 @@ export interface LevelRecord {
   xp: number;
 }
 
+export interface LevelPeriodRecord {
+  guildId: string;
+  userId: string;
+  dayKey: string;
+  dayXp: number;
+  weekKey: string;
+  weekXp: number;
+}
+
 export interface WarningRecord {
   id: string;
   guildId: string;
@@ -91,11 +108,13 @@ export class Store {
   private client?: MongoClient;
   private collection?: Collection<GuildSettings>;
   private levels?: Collection<LevelRecord>;
+  private levelPeriods?: Collection<LevelPeriodRecord>;
   private warnings?: Collection<WarningRecord>;
   private points?: Collection<PointRecord>;
   private pendingEdits?: Collection<PendingEdit>;
   private memory = new Map<string, GuildSettings>();
   private memoryLevels = new Map<string, number>();
+  private memoryLevelPeriods = new Map<string, LevelPeriodRecord>();
   private memoryWarnings = new Map<string, WarningRecord[]>();
   private memoryPoints = new Map<string, number>();
   private memoryPendingEdits = new Map<string, PendingEdit>();
@@ -103,6 +122,7 @@ export class Store {
   private settingsWriteQueue: Promise<void> = Promise.resolve();
   private fallbackWriteQueue: Promise<void> = Promise.resolve();
   private readonly localLevelsPath: string;
+  private readonly localLevelPeriodsPath: string;
   private readonly localWarningsPath: string;
   private readonly localPointsPath: string;
   private readonly localPendingEditsPath: string;
@@ -112,6 +132,7 @@ export class Store {
   ) {
     const dataDirectory = dirname(localSettingsPath);
     this.localLevelsPath = resolve(dataDirectory, "levels.json");
+    this.localLevelPeriodsPath = resolve(dataDirectory, "level-periods.json");
     this.localWarningsPath = resolve(dataDirectory, "warnings.json");
     this.localPointsPath = resolve(dataDirectory, "points.json");
     this.localPendingEditsPath = resolve(dataDirectory, "pending-edits.json");
@@ -130,6 +151,8 @@ export class Store {
     const database = this.client.db(process.env.MONGODB_DB || "systembot");
     this.collection = database.collection<GuildSettings>("guilds");
     this.levels = database.collection<LevelRecord>("levels");
+    this.levelPeriods = database.collection<LevelPeriodRecord>("level_periods");
+    await this.levelPeriods.createIndex({ guildId: 1, userId: 1 }, { unique: true });
     this.warnings = database.collection<WarningRecord>("warnings");
     this.points = database.collection<PointRecord>("points");
     this.pendingEdits = database.collection<PendingEdit>("pending_edits");
@@ -187,6 +210,7 @@ export class Store {
   }
 
   async addXp(guildId: string, userId: string, amount: number) {
+    if (!Number.isInteger(amount) || amount <= 0) throw new Error("XP must be a positive integer.");
     const key = `${guildId}:${userId}`;
     if (this.levels) {
       const result = await this.levels.findOneAndUpdate(
@@ -194,18 +218,85 @@ export class Store {
         { $inc: { xp: amount }, $setOnInsert: { guildId, userId } },
         { upsert: true, returnDocument: "after" }
       );
-      if (result) return result.xp;
+      if (result) {
+        await this.recordLevelPeriod(guildId, userId, amount);
+        return result.xp;
+      }
     }
     const previous = this.memoryLevels.get(key) ?? 0;
     const total = previous + amount;
     this.memoryLevels.set(key, total);
     try {
       await this.persistFallbackLevels();
+      await this.recordLevelPeriod(guildId, userId, amount);
     } catch (error) {
       this.memoryLevels.set(key, previous);
       throw error;
     }
     return total;
+  }
+
+  async getLevelLeaderboard(guildId: string, period: "day" | "week", limit = 10) {
+    const dayKey = levelDayKey();
+    const weekKey = levelWeekKey();
+    const key = period === "day" ? dayKey : weekKey;
+    const xpField = period === "day" ? "dayXp" : "weekXp";
+    const periodField = period === "day" ? "dayKey" : "weekKey";
+    if (this.levelPeriods) {
+      return this.levelPeriods.find({ guildId, [periodField]: key, [xpField]: { $gt: 0 } })
+        .sort({ [xpField]: -1 })
+        .limit(limit)
+        .toArray();
+    }
+    return [...this.memoryLevelPeriods.values()]
+      .filter((record) => record.guildId === guildId && record[periodField] === key && record[xpField] > 0)
+      .sort((left, right) => right[xpField] - left[xpField])
+      .slice(0, limit);
+  }
+
+  async resetLevelPeriod(guildId: string, period: "day" | "week") {
+    const periodKey = period === "day" ? levelDayKey() : levelWeekKey();
+    const keyField = period === "day" ? "dayKey" : "weekKey";
+    const xpField = period === "day" ? "dayXp" : "weekXp";
+    if (this.levelPeriods) {
+      await this.levelPeriods.updateMany({ guildId }, { $set: { [keyField]: periodKey, [xpField]: 0 } });
+      return;
+    }
+    for (const [key, record] of this.memoryLevelPeriods) {
+      if (record.guildId === guildId) this.memoryLevelPeriods.set(key, { ...record, [keyField]: periodKey, [xpField]: 0 });
+    }
+    await this.persistFallbackLevelPeriods();
+  }
+
+  private async recordLevelPeriod(guildId: string, userId: string, amount: number) {
+    const key = `${guildId}:${userId}`;
+    const dayKey = levelDayKey();
+    const weekKey = levelWeekKey();
+    if (this.levelPeriods) {
+      await this.levelPeriods.updateOne(
+        { guildId, userId },
+        [{ $set: {
+          guildId,
+          userId,
+          dayKey,
+          dayXp: { $cond: [{ $eq: ["$dayKey", dayKey] }, { $add: [{ $ifNull: ["$dayXp", 0] }, amount] }, amount] },
+          weekKey,
+          weekXp: { $cond: [{ $eq: ["$weekKey", weekKey] }, { $add: [{ $ifNull: ["$weekXp", 0] }, amount] }, amount] }
+        } }],
+        { upsert: true }
+      );
+      return;
+    }
+    const previous = this.memoryLevelPeriods.get(key);
+    this.memoryLevelPeriods.set(key, {
+      guildId,
+      userId,
+      dayKey,
+      dayXp: (previous?.dayKey === dayKey ? previous.dayXp : 0) + amount,
+      weekKey,
+      weekXp: (previous?.weekKey === weekKey ? previous.weekXp : 0) + amount
+    });
+    await this.persistFallbackLevelPeriods();
   }
 
   async getXp(guildId: string, userId: string) {
@@ -322,6 +413,16 @@ export class Store {
     return [...(this.memoryWarnings.get(`${guildId}:${userId}`) ?? [])].reverse().slice(0, 50);
   }
 
+  async getWarningCount(guildId: string, userId: string, sent = false) {
+    if (this.warnings) {
+      return this.warnings.countDocuments(sent ? { guildId, moderatorId: userId } : { guildId, userId });
+    }
+    if (sent) {
+      return [...this.memoryWarnings.values()].flat().filter((warning) => warning.guildId === guildId && warning.moderatorId === userId).length;
+    }
+    return (this.memoryWarnings.get(`${guildId}:${userId}`) ?? []).length;
+  }
+
   async createPendingEdit(edit: PendingEdit) {
     if (edit.proposedSettings.guildId !== edit.guildId) {
       throw new Error("إعدادات المسودة لا تطابق السيرفر المحدد.");
@@ -392,6 +493,12 @@ export class Store {
       if (!isRecord(value) || typeof value.guildId !== "string" || typeof value.userId !== "string" || typeof value.xp !== "number") return;
       this.memoryLevels.set(`${value.guildId}:${value.userId}`, value.xp);
     });
+    await this.loadFallbackMap(this.localLevelPeriodsPath, "level periods", (value) => {
+      if (!isRecord(value) || typeof value.guildId !== "string" || typeof value.userId !== "string") return;
+      if (typeof value.dayKey !== "string" || typeof value.dayXp !== "number" || typeof value.weekKey !== "string" || typeof value.weekXp !== "number") return;
+      const record = value as unknown as LevelPeriodRecord;
+      this.memoryLevelPeriods.set(`${record.guildId}:${record.userId}`, record);
+    });
     await this.loadFallbackMap(this.localPointsPath, "points", (value) => {
       if (!isRecord(value) || typeof value.guildId !== "string" || typeof value.userId !== "string" || typeof value.points !== "number") return;
       this.memoryPoints.set(`${value.guildId}:${value.userId}`, value.points);
@@ -439,6 +546,10 @@ export class Store {
       return { guildId: key.slice(0, separator), userId: key.slice(separator + 1), xp };
     });
     await this.persistFallbackMap(this.localLevelsPath, values);
+  }
+
+  private async persistFallbackLevelPeriods() {
+    await this.persistFallbackMap(this.localLevelPeriodsPath, [...this.memoryLevelPeriods.values()]);
   }
 
   private async persistFallbackPoints() {
@@ -529,6 +640,17 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && "code" in error;
 }
 
+function levelDayKey(date = new Date()) {
+  return date.toISOString().slice(0, 10);
+}
+
+function levelWeekKey(date = new Date()) {
+  const monday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = monday.getUTCDay() || 7;
+  monday.setUTCDate(monday.getUTCDate() - day + 1);
+  return monday.toISOString().slice(0, 10);
+}
+
 function defaultSettings(guildId: string): GuildSettings {
   return {
     guildId,
@@ -542,7 +664,8 @@ function defaultSettings(guildId: string): GuildSettings {
     ticketStaffRoleIds: [],
     levelRewards: {},
     levelXp: {},
-    levelSettings: { cooldownSeconds: 60, minXp: 10, maxXp: 20 },
+    levelSettings: { cooldownSeconds: 60, minXp: 10, maxXp: 20, messageXpPerMessage: 15, voiceXpPerMinute: 5 },
+    levelUpMessage: "مبروك {user}، وصلت إلى لفل {level} 🎉",
     commandUsagePoints: 1,
     commandPoints: {},
     ticketClaimPoints: 5,
